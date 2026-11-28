@@ -27,6 +27,7 @@ pub mod ffi {
         pub fn pl_z3_export_apu(ram: *mut u8, dsp_regs: *mut u8, ports_to_spc: *mut u8);
         pub fn pl_z3_transfer_font();
         pub fn pl_z3_set_map16(table: *const u16, count: usize);
+        pub fn pl_z3_set_features(f: u32);
         pub fn pl_z3_get_map16(out: *mut u16, count: usize) -> usize;
         pub fn PlM16(v: u16) -> u16;
         pub fn pl_z3_fix_saved_tiles();
@@ -150,6 +151,10 @@ mod run {
                     pl_z3_fix_saved_tiles();
                 }
             }
+            // Spiel-Funktionen aus den Einstellungen (Zelda 3 liest sie aus $064C)
+            let f = super::FEATURES.load(std::sync::atomic::Ordering::Relaxed);
+            pl_z3_set_features(f);
+            ram[0x64C..0x650].copy_from_slice(&f.to_le_bytes());
             // deutsche ROM: Ziel der HUD-Tilemap ($0219) in die US-Belegung umrechnen (0x7800.. -> 0x6000..) – sonst
             // schreibt Zelda 3 die Anzeige oben (Y-Item, Rubine …) an die alte Stelle und sie bleibt stehen
             if s.z3.de_bg3.is_some() {
@@ -806,4 +811,13 @@ pub fn fix_saved_label(s: &mut Snes) {
     run::fix_saved_label(s);
     #[cfg(not(pastlink_z3))]
     let _ = s;
+}
+
+/// Spiel-Funktionen für den Zelda-3-Modus (`kFeatures0_…` aus zelda3/features.h)
+static FEATURES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Einstellungen der App an Zelda 3: Spiegel auch in die Schattenwelt, Töpfe mit dem Schwert
+pub fn set_features(mirror_to_dark: bool, sword_pots: bool) {
+    let f = (mirror_to_dark as u32) * 8 | (sword_pots as u32) * 32;
+    FEATURES.store(f, std::sync::atomic::Ordering::Relaxed);
 }

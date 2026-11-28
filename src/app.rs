@@ -2345,6 +2345,8 @@ impl App {
     }
 
     fn run_emulation(&mut self, pad: u16, turbo: bool, double: bool, rewind: bool) {
+        // Zelda-3-Modus: Spiegel auch in die Schattenwelt und Töpfe mit dem Schwert wie in der Emulation (ROM-Patch)
+        crate::z3::set_features(self.s.mirror_direct, self.s.sword_pots);
         let now = Instant::now();
         let dt = now.duration_since(self.last).as_secs_f64().min(0.25);
         self.last = now;

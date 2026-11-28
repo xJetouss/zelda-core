@@ -217,3 +217,9 @@ void pl_z3_fix_saved_tiles(void) {
   if (changed)
     nmi_load_bg_from_vram = 1;
 }
+
+/* Spiel-Funktionen von Zelda 3 aus den Einstellungen der App (kFeatures0_…, z. B. Spiegel auch in die Schattenwelt) */
+extern uint32 g_wanted_zelda_features;
+void pl_z3_set_features(uint32 f) {
+  g_wanted_zelda_features = f;
+}

@@ -576,6 +576,40 @@ mod tests {
         println!("HUD-Ziel {:04X}", s.bus.wram[0x219] as u16 | (s.bus.wram[0x21A] as u16) << 8);
     }
 
+    /// Zauberspiegel: auf Y legen, Y drücken – wechselt Link die Welt? (Emulation und `Z3=1`)
+    #[test]
+    #[ignore]
+    fn dev_mirror() {
+        let Some((rom, sram, path)) = crate::recomp::app_rom_for_tests() else { return };
+        let mut s = Snes::new(Arc::new(rom), sram, false);
+        s.load_state(&std::fs::read(path.with_extension("ss1")).unwrap()).unwrap();
+        for _ in 0..3 {
+            s.run_frame();
+        }
+        let z3 = std::env::var_os("Z3").is_some();
+        if z3 {
+            crate::z3::set_features(true, true);
+            crate::z3::sync(&mut s, true).unwrap();
+            for _ in 0..30 {
+                s.run_frame();
+                s.bus.apu.dsp.out.clear();
+            }
+        }
+        println!("Spiegel im Inventar: {:02X}, Welt {:02X}, Modus {:02X}, Gebiet {:02X}", r8(&s, 0x7EF353), r8(&s, 0x7EF3CA), r8(&s, 0x7E0010), r8(&s, 0x7E008A));
+        let ok = equip(&mut s, Entry { idx: 20, bottle: None });
+        println!("ausgerüstet: {ok}, Y = {}", r8(&s, 0x7E0202));
+        let w0 = r8(&s, 0x7EF3CA);
+        for f in 0..400 {
+            s.bus.joy[0] = if f < 8 { 0x4000 } else { 0 };
+            s.run_frame();
+            s.bus.apu.dsp.out.clear();
+            if f % 40 == 0 {
+                println!("  Bild {f}: Modus {:02X}/{:02X} Welt {:02X} Link-Zustand {:02X}", r8(&s, 0x7E0010), r8(&s, 0x7E0011), r8(&s, 0x7EF3CA), r8(&s, 0x7E005D));
+            }
+        }
+        println!("Welt vorher {w0:02X}, nachher {:02X}", r8(&s, 0x7EF3CA));
+    }
+
     /// ganzes Bild in der Emulation und im Zelda-3-Modus (`PASTLINK_OUT/screen_*.bmp`)
     #[test]
     #[ignore]
