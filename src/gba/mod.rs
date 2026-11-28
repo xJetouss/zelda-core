@@ -2278,6 +2278,97 @@ Items {:?}", &ew[0x2AE8..0x2B04], &ew[0x2B32..0x2B54], minish::owned(&ew[0x2B32.
         crate::devtest::bmp(&format!("{out}/travel.bmp"), g.w, g.h, &c);
     }
 
+    /// Picori: alle Reisepunkte der Karte anreisen (Türen und Oberwelt-Gebiete). Prüft: Link landet im richtigen
+    /// Gebiet/Raum, steht frei; Türsymbol liegt in einem Raum seiner Karte
+    #[test]
+    #[ignore]
+    fn dev_rc_tp_all() {
+        let (Ok(p), Ok(st)) = (std::env::var("PASTLINK_GBA_ROM"), std::env::var("GBA_RC_STATE")) else { return };
+        let mut g = Gba::load_with(Path::new(&p), true, false).unwrap();
+        while g.loading() {
+            g.run_frame(0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let raw = lz4_flex::decompress_size_prepended(&std::fs::read(st).unwrap()).unwrap();
+        assert!(g.load_state(&raw));
+        for _ in 0..30 {
+            g.run_frame(0);
+        }
+        let base = g.save_state().unwrap();
+        let d = tmcmap::MapData::load(Path::new(&p));
+        println!("Karte: {} Türen", d.doors.len());
+        // Ziele: Türen (je Zielraum einmal) und große Oberwelt-Räume
+        let mut targets: Vec<(String, u8, u8, i32, i32)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for dr in &d.doors {
+            if seen.insert((dr.area, dr.room)) {
+                targets.push((format!("Tür {:.0},{:.0}", dr.x, dr.y), dr.area, dr.room, dr.ex, dr.ey));
+            }
+            // Türsymbol: liegt es in einem Raum derselben Karte?
+            if dr.sp == 0 {
+                let inside = (0..0x90u8).filter(|&a| g.area_kind(a) & 1 != 0).any(|a| (0..64u8).any(|r| g.room_rect(a, r).is_some_and(|rr| dr.x >= rr[0] as f32 && dr.y >= rr[1] as f32 && dr.x < (rr[0] + rr[2]) as f32 && dr.y < (rr[1] + rr[3]) as f32)));
+                if !inside {
+                    println!("  Türsymbol außerhalb jeder Oberwelt-Fläche: {:.0},{:.0} -> {:02X}/{:02X}", dr.x, dr.y, dr.area, dr.room);
+                }
+            }
+        }
+        for a in 0..0x90u8 {
+            if g.area_kind(a) & 1 == 0 {
+                continue;
+            }
+            for r in 0..64u8 {
+                if let Some(rr) = g.room_rect(a, r).filter(|rr| rr[2] >= 200) {
+                    if seen.insert((a, r)) {
+                        targets.push((format!("Gebiet {a:02X}"), a, r, rr[2] / 2, rr[3] / 2));
+                    }
+                }
+            }
+        }
+        let limit: usize = std::env::var("TP_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(400);
+        let (mut ok, mut bad) = (0, Vec::new());
+        let skip: usize = std::env::var("TP_SKIP").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        println!("Ziele: {}", targets.len());
+        for (k, (name, a, r, x, y)) in targets.into_iter().enumerate().skip(skip).take(limit) {
+            {
+                use std::io::Write;
+                eprintln!("ZIEL {k}: {name} -> {a:02X}/{r:02X} bei {x},{y}");
+                let _ = std::io::stderr().flush();
+            }
+            g.load_state(&base);
+            for _ in 0..5 {
+                g.run_frame(0);
+            }
+            let mut f = 0;
+            while !g.travel(a, r, x, y) && f < 300 {
+                g.run_frame(0);
+                f += 1;
+            }
+            let mut arrived = false;
+            for n in 0..900 {
+                g.run_frame(0);
+                if n > 20 && g.map_view().is_some_and(|v| v[0] == a as i32 && v[1] == r as i32) {
+                    arrived = true;
+                    break;
+                }
+            }
+            let safe = arrived && g.place_safe();
+            for _ in 0..20 {
+                g.run_frame(0);
+            }
+            let v = g.map_view();
+            let still = v.is_some_and(|v| v[0] == a as i32 && v[1] == r as i32);
+            if arrived && still {
+                ok += 1;
+            } else {
+                bad.push(format!("{name} -> {a:02X}/{r:02X} ({}): angekommen {arrived}, frei {safe}, jetzt {:?}", g.area_name(a).map(|n| n.0).unwrap_or_default(), v.map(|v| (v[0], v[1]))));
+            }
+        }
+        println!("Reisepunkte: {ok} gut, {} fehlerhaft", bad.len());
+        for b in &bad {
+            println!("  {b}");
+        }
+    }
+
     /// Picori: No-Clip – gleiche Strecke nach oben laufen ohne/mit Cheat
     #[test]
     #[ignore]

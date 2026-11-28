@@ -124,6 +124,11 @@ pub struct MapUi {
     pins: Vec<(Space, f32, f32, u8)>,
     visited: std::collections::BTreeSet<(u8, u8)>,
     pins_dirty: bool,
+    /// besuchte Gebiete des laufenden Spielstands (je Gebiet ein Bit, im Spielstand gespeichert); None = noch nicht
+    /// gelesen
+    save_areas: Option<[u8; SAVE_AREA_BYTES]>,
+    /// 100-%-Cheat: alle Gebiete im Spielstand als besucht eintragen
+    visit_all_pending: bool,
     /// Markierung wird gesetzt: Raum, Position, gewähltes Symbol
     pin_pick: Option<(Space, f32, f32, u8)>,
     /// Auswahl unter dem Fadenkreuz
@@ -207,6 +212,8 @@ impl Default for MapUi {
             pins: Vec::new(),
             visited: Default::default(),
             pins_dirty: false,
+            save_areas: None,
+            visit_all_pending: false,
             pin_pick: None,
             sel: None,
             travel: None,
@@ -304,6 +311,26 @@ impl App {
                     }
                 }
             }
+            // Oberwelt-Räume wie beim Erstellen der Karte filtern: nur innerhalb der Welt und keine, die einen schon
+            // vorhandenen Raum fast ganz überdecken – sonst Reisepunkte an falschen Stellen (z. B. Königstal 0x38:
+            // Einträge hinter dem Ende der Raumtabelle, die Reise dorthin stürzt ab)
+            {
+                let mut ow: Vec<((u8, u8), [i32; 4])> = m.rects.iter().filter(|(_, (_, sp))| *sp == 0).map(|(k, (r, _))| (*k, *r)).collect();
+                ow.sort_by_key(|(k, _)| *k);
+                let big: Vec<[i32; 4]> = ow.iter().filter(|(_, r)| r[2] >= 1000).map(|(_, r)| *r).collect();
+                if let (Some(bx1), Some(by1)) = (big.iter().map(|r| r[0] + r[2]).max(), big.iter().map(|r| r[1] + r[3]).max()) {
+                    let mut keep: Vec<[i32; 4]> = Vec::new();
+                    for (k, r) in ow {
+                        let outside = r[0] < 0 || r[1] < 0 || r[0] + r[2] > bx1 || r[1] + r[3] > by1;
+                        let covered: i32 = keep.iter().map(|q| ((r[0] + r[2]).min(q[0] + q[2]) - r[0].max(q[0])).max(0) * ((r[1] + r[3]).min(q[1] + q[3]) - r[1].max(q[1])).max(0)).sum();
+                        if outside || covered * 2 > r[2] * r[3] {
+                            m.rects.remove(&k);
+                        } else {
+                            keep.push(r);
+                        }
+                    }
+                }
+            }
             let (pins, visited, custom) = load_pins_all(&g.path);
             m.pins = pins;
             m.visited = visited;
@@ -346,6 +373,44 @@ impl App {
             m.link = Some((sp, v[9] as f32, v[10] as f32));
             if self.gba.hud && m.visited.insert((v[0] as u8, v[1] as u8)) {
                 m.pins_dirty = true;
+            }
+        }
+        // besuchte Gebiete im Spielstand (je Spielstand eigene Reisepunkte): lesen, einmalig einrichten, aktuelles
+        // Gebiet eintragen
+        if self.gba.hud {
+            if let (Some(raw), Some(init)) = (g.peek(SAVE_AREAS, SAVE_AREA_BYTES), g.peek(SAVE_AREAS_INIT, 1)) {
+                let mut bits = [0u8; SAVE_AREA_BYTES];
+                bits.copy_from_slice(&raw);
+                let mut changed = false;
+                if init[0] & 1 == 0 {
+                    // Spielstand von vor dieser Fassung: ein laufendes Spiel (mehr als 3 Herzen) behält die bisher
+                    // besuchten Gebiete, ein neues Spiel beginnt leer
+                    let max_hp = g.peek(0x0200_2AEB, 1).map_or(0, |b| b[0]);
+                    if max_hp > 24 {
+                        for &(a, _) in &m.visited {
+                            if (a as usize) < SAVE_AREA_BYTES * 8 {
+                                bits[a as usize / 8] |= 1 << (a % 8);
+                            }
+                        }
+                    }
+                    g.poke(SAVE_AREAS_INIT, &[init[0] | 1]);
+                    changed = true;
+                }
+                if std::mem::take(&mut m.visit_all_pending) {
+                    bits = [0xFF; SAVE_AREA_BYTES];
+                    changed = true;
+                }
+                if let Some(v) = view {
+                    let a = v[0] as usize;
+                    if a < SAVE_AREA_BYTES * 8 && bits[a / 8] & (1 << (a % 8)) == 0 {
+                        bits[a / 8] |= 1 << (a % 8);
+                        changed = true;
+                    }
+                }
+                if changed {
+                    g.poke(SAVE_AREAS, &bits);
+                }
+                m.save_areas = Some(bits);
             }
         }
         // Schnellreise: springen, auf das Ende des Übergangs warten, Link auf eine freie Stelle stellen
@@ -1079,13 +1144,13 @@ impl App {
             // Reisepunkte: Türen (Häuser, Cafés, Höhlen, Dungeons) und besuchte Räume; aktiv = dort schon gewesen,
             // inaktive nur bei X = alles (grau)
             for (i, dr) in d.doors.iter().enumerate() {
-                let on = m.visited.contains(&(dr.area, dr.room));
+                let on = tp_on(&m.visited, &m.save_areas, dr.area, dr.room);
                 if dr.sp == sp && (on || all_tp) {
                     marks.push((to_screen(dr.x, dr.y), Sel::Door(i), Icon::Door, if on { DOOR } else { GREYC }, false));
                 }
             }
             for (&(a, rm), (rr, s)) in &m.rects {
-                let on = m.visited.contains(&(a, rm));
+                let on = tp_on(&m.visited, &m.save_areas, a, rm);
                 // Räume der Oberwelt (die Gebiete selbst; Häuser haben ihre Tür)
                 if *s == sp && sp == 0 && rr[2] >= 200 && (on || all_tp) {
                     marks.push((to_screen(rr[0] as f32 + rr[2] as f32 * 0.5, rr[1] as f32 + rr[3] as f32 * 0.5), Sel::Travel(a, rm), Icon::Door, if on { DOOR } else { GREYC }, false));
@@ -1145,12 +1210,12 @@ impl App {
             }),
             Some(Sel::Travel(a, r)) => Some((
                 format!("{} {}", tr(en, "SCHNELLREISE:", "FAST TRAVEL:"), m.area_names.get(&a).cloned().unwrap_or_default()),
-                if m.visited.contains(&(a, r)) { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
+                if tp_on(&m.visited, &m.save_areas, a, r) { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
             )),
             Some(Sel::Door(i)) => d.doors.get(i).map(|dr| {
                 (
                     format!("{} {}", tr(en, "EINGANG:", "ENTRANCE:"), m.area_names.get(&dr.area).cloned().unwrap_or_default()),
-                    if m.visited.contains(&(dr.area, dr.room)) { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
+                    if tp_on(&m.visited, &m.save_areas, dr.area, dr.room) { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
                 )
             }),
             Some(Sel::Pin(_)) => Some((tr(en, "EIGENE MARKIERUNG", "OWN MARKER").to_string(), tr(en, "A: entfernen", "A: remove").to_string())),
@@ -1534,7 +1599,7 @@ impl App {
         let sp = self.gba_map_space();
         let m = &mut self.gba.map;
         match m.sel {
-            Some(Sel::Travel(a, r)) if !m.visited.contains(&(a, r)) => {
+            Some(Sel::Travel(a, r)) if !m.tp_on(a, r) => {
                 let t = self.t("Dort warst du noch nicht", "You haven't been there yet").to_string();
                 self.msg(t);
             }
@@ -1554,7 +1619,7 @@ impl App {
                 let door = m.data.as_ref().and_then(|d| d.doors.get(i).copied());
                 if let Some(dr) = door {
                     // nur aktivierte Reisepunkte (dort schon gewesen)
-                    if m.visited.contains(&(dr.area, dr.room)) {
+                    if m.tp_on(dr.area, dr.room) {
                         m.travel = Some((dr.area, dr.room, dr.ex, dr.ey, 0, 0));
                         m.open = false;
                         if let Some(d) = m.data.as_mut() {
@@ -1595,9 +1660,27 @@ impl App {
     }
 }
 
+/// Reisepunkt aktiv: Raum schon besucht und sein Gebiet im laufenden Spielstand besucht
+fn tp_on(visited: &std::collections::BTreeSet<(u8, u8)>, save: &Option<[u8; SAVE_AREA_BYTES]>, area: u8, room: u8) -> bool {
+    visited.contains(&(area, room)) && save.is_none_or(|b| (area as usize) < SAVE_AREA_BYTES * 8 && b[area as usize / 8] & (1 << (area % 8)) != 0)
+}
+
+/// Besuchte Gebiete je Spielstand: freie Bytes im Spielstand des Spiels (`gSave.fillerA`, ab gSave+0x0A), ein Bit je
+/// Gebiet (0x90 Gebiete = 18 Byte); gSave+0x1F Bit 0 = von Zelda Core eingerichtet. So hat ein neues Spiel noch keine
+/// Reisepunkte – nur die Gebiete, in denen man in diesem Spielstand schon war.
+const SAVE_AREAS: u32 = 0x0200_2A4A;
+const SAVE_AREA_BYTES: usize = 18;
+const SAVE_AREAS_INIT: u32 = 0x0200_2A5F;
+
 impl MapUi {
+    /// Reisepunkt aktiv: Raum schon besucht und sein Gebiet im laufenden Spielstand besucht
+    pub fn tp_on(&self, area: u8, room: u8) -> bool {
+        tp_on(&self.visited, &self.save_areas, area, room)
+    }
+
     /// 100-%-Cheat: alle Reisepunkte freischalten (jeder Raum und jedes Ziel einer Tür gilt als besucht)
     pub fn visit_all(&mut self) {
+        self.visit_all_pending = true;
         let keys: Vec<(u8, u8)> = self.rects.keys().copied().collect();
         self.visited.extend(keys);
         if let Some(d) = &self.data {
