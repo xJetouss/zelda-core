@@ -184,3 +184,6 @@ Mods mit eigener Anzeige melden jedes Bild deren Fläche: `hud_box("pos", "scale
 Größe (Einstellung `scale` in Prozent), öffnet mit dem Stift die Einstellungen und schaltet sie mit dem X aus. Die Mod
 zeichnet ihre Anzeige mit der linken oberen Ecke an `setting_pos("pos")`. `hud_edit()` sagt, ob der Editor offen ist
 (dann die Anzeige immer zeigen). Weitere Werte: `app::UI_FPS_X100`, `app::GAME_FPS_X100`, `app::LOCAL_TIME`.
+
+**Auswahl-Einstellung** (`setting::CHOICE`): Möglichkeiten in der Beschriftung nach `#`, mit `;` getrennt, z. B.
+`c"Stil|Style#Spielmenü|Game menu;Schlicht|Plain;Hell|Light"` – der Wert ist die Nummer der gewählten Möglichkeit.

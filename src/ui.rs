@@ -1101,38 +1101,51 @@ impl App {
 }
 
 
-/// kleines Pixel-Symbol (7×7) für die Griffe im HUD-Editor
-fn hud_icon(p: &gfx::Painter, at: gfx::Pos2, gp: f32, kind: u8) {
-    const PEN: [u8; 7] = [0b0000011, 0b0000111, 0b0001110, 0b0011100, 0b0111000, 0b1110000, 0b1100000];
-    const XX: [u8; 7] = [0b1000001, 0b1100011, 0b0110110, 0b0011100, 0b0110110, 0b1100011, 0b1000001];
-    const SIZE: [u8; 7] = [0b0000001, 0b0000011, 0b0000101, 0b0001001, 0b0010001, 0b0100001, 0b1111111];
-    let (pat, col) = match kind {
-        0 => (PEN, Color32::from_rgb(248, 208, 64)),
-        1 => (XX, Color32::from_rgb(232, 72, 72)),
-        _ => (SIZE, Color32::WHITE),
-    };
-    // Feld wie im Item-Menü: dunkelblau, weißer Rand
-    let b = gfx::Rect::from_min_size(at, gfx::vec2(gp * 9.0, gp * 9.0));
-    p.rect_filled(b, 0.0, Color32::from_rgb(8, 16, 40));
-    p.rect_stroke(b, 0.0, Stroke::new(gp, Color32::WHITE));
-    for (y, row) in pat.iter().enumerate() {
-        for x in 0..7 {
-            if row & (64 >> x) != 0 {
-                p.rect_filled(gfx::Rect::from_min_size(at + gfx::vec2(gp * (1 + x) as f32, gp * (1 + y) as f32), gfx::vec2(gp, gp)), 0.0, col);
+/// Griff im HUD-Editor: kleiner runder Knopf (feste Bildschirmgröße) mit gezeichnetem Symbol –
+/// 0 = Stift (Einstellungen), 1 = X (aus), 2 = Größe
+fn hud_handle(p: &gfx::Painter, c: gfx::Pos2, d: f32, kind: u8, hover: bool) {
+    let bg = if hover { Color32::from_rgb(40, 56, 104) } else { Color32::from_rgba_unmultiplied(12, 18, 40, 235) };
+    p.circle_filled(c, d * 0.5, bg);
+    p.circle_stroke(c, d * 0.5, Stroke::new(1.0, Color32::from_white_alpha(if hover { 230 } else { 150 })));
+    let u = d * 0.22;
+    let w = (d * 0.11).max(1.5);
+    match kind {
+        0 => {
+            // Stift schräg: Schaft gold, Spitze weiß
+            let a = c + gfx::vec2(-u, u);
+            let b = c + gfx::vec2(u, -u);
+            p.line_segment([a + gfx::vec2(u * 0.35, -u * 0.35), b], Stroke::new(w * 1.6, Color32::from_rgb(248, 208, 64)));
+            p.line_segment([a, a + gfx::vec2(u * 0.45, -u * 0.45)], Stroke::new(w, Color32::WHITE));
+        }
+        1 => {
+            let col = Color32::from_rgb(240, 96, 96);
+            p.line_segment([c + gfx::vec2(-u, -u), c + gfx::vec2(u, u)], Stroke::new(w * 1.3, col));
+            p.line_segment([c + gfx::vec2(-u, u), c + gfx::vec2(u, -u)], Stroke::new(w * 1.3, col));
+        }
+        _ => {
+            // Doppelpfeil schräg
+            let a = c + gfx::vec2(-u, -u);
+            let b = c + gfx::vec2(u, u);
+            let st = Stroke::new(w, Color32::WHITE);
+            p.line_segment([a, b], st);
+            for (q, sx) in [(a, 1.0f32), (b, -1.0)] {
+                p.line_segment([q, q + gfx::vec2(sx * u * 0.8, 0.0)], st);
+                p.line_segment([q, q + gfx::vec2(0.0, sx * u * 0.8)], st);
             }
         }
     }
 }
 
 impl App {
-    /// HUD-Editor: Anzeigen der Mods mit der Maus verschieben, an der Ecke unten rechts die Größe ändern, mit dem
-    /// Stift die Einstellungen öffnen, mit dem X die Mod ausschalten. In der Mitte „Mod-Menü“; Esc beendet.
+    /// HUD-Editor (Rechts-Shift oder Menü „Mods“): Anzeigen der Mods mit der Maus verschieben, an der Ecke unten
+    /// rechts die Größe ändern, Stift = Einstellungen, X = Mod aus. In der Mitte Logo und „Mod-Menü“; Esc beendet.
     /// `r` = Spielbild auf dem Schirm, `view_w`×`view_h` Spielpixel, `ext` = Breitbild-Rand links
     pub(crate) fn hud_editor(&mut self, p: &gfx::Painter, ctx: &gfx::Context, r: gfx::Rect, view_w: usize, view_h: usize, ext: usize) {
         if !self.hud_edit {
             return;
         }
         let en = self.s.ui_en;
+        let hd = crate::pixfont::smooth();
         let (kx, ky) = (r.width() / view_w.max(1) as f32, r.height() / view_h.max(1) as f32);
         let gp = ky.max(1.0);
         let (pos, down, esc) = ctx.input(|i| (i.pointer.hover_pos(), i.pointer.primary_down(), i.key_down(gfx::Key::Escape)));
@@ -1141,58 +1154,66 @@ impl App {
         let to_game = |m: gfx::Pos2| ((m.x - r.left()) / kx - ext as f32, (m.y - r.top()) / ky);
         let to_screen = |x: f32, y: f32| gfx::pos2(r.left() + (x + ext as f32) * kx, r.top() + y * ky);
         // abdunkeln (die Anzeigen bleiben darüber gut zu sehen)
-        p.rect_filled(r, 0.0, Color32::from_black_alpha(110));
+        p.rect_filled(r, 0.0, Color32::from_black_alpha(120));
         let boxes: Vec<crate::mods::HudBox> = self.mods.boxes().to_vec();
-        let hs = 9.0 * gp;
+        // Griffe: feste Größe auf dem Schirm (wie bei Mod-Menüs am PC), nicht mit dem Spielbild wachsend
+        let hd_size = (r.height() / 26.0).clamp(14.0, 22.0);
         let mut action: Option<(u8, crate::mods::HudBox)> = None;
+        let gold = Color32::from_rgb(248, 208, 64);
         for b in &boxes {
-            let tl = to_screen(b.x as f32, b.y as f32);
-            let br = to_screen((b.x + b.w) as f32, (b.y + b.h) as f32);
-            let rect = gfx::Rect::from_min_max(tl, br);
-            let hover = pos.is_some_and(|m| rect.expand(hs * 0.5).contains(m)) || self.hud_drag.as_ref().is_some_and(|d| d.id == b.id && d.key == b.key);
-            p.rect_stroke(rect.expand(gp), 0.0, Stroke::new(gp, if hover { Color32::from_rgb(248, 208, 64) } else { Color32::from_white_alpha(170) }));
-            // Griffe: Stift oben links, X oben rechts, Größe unten rechts
-            let pen = tl - gfx::vec2(hs * 0.5, hs * 0.5);
-            let xx = gfx::pos2(br.x - hs * 0.5, tl.y - hs * 0.5);
-            let sz = br - gfx::vec2(hs * 0.5, hs * 0.5);
-            hud_icon(p, pen, gp, 0);
-            hud_icon(p, xx, gp, 1);
-            if !b.scale_key.is_empty() {
-                hud_icon(p, sz, gp, 2);
+            let rect = gfx::Rect::from_min_max(to_screen(b.x as f32, b.y as f32), to_screen((b.x + b.w) as f32, (b.y + b.h) as f32));
+            let dragging = self.hud_drag.as_ref().is_some_and(|d| d.id == b.id && d.key == b.key);
+            let hover = dragging || pos.is_some_and(|m| rect.expand(hd_size * 0.6).contains(m));
+            // feine Linie um die Anzeige (gestrichelt wirkt im Pixel-Modus unruhig: durchgezogen, halb durchsichtig)
+            p.rect_stroke(rect.expand(2.0), if hd { 4.0 } else { 0.0 }, Stroke::new(1.0, if hover { gold } else { Color32::from_white_alpha(120) }));
+            let pen = rect.left_top();
+            let xx = rect.right_top();
+            let sz = rect.right_bottom();
+            let over = |c: gfx::Pos2| pos.is_some_and(|m| m.distance(c) <= hd_size * 0.55);
+            if hover {
+                hud_handle(p, pen, hd_size, 0, over(pen));
+                hud_handle(p, xx, hd_size, 1, over(xx));
+                if !b.scale_key.is_empty() {
+                    hud_handle(p, sz, hd_size, 2, over(sz));
+                }
             }
             if let (true, Some(m)) = (pressed, pos) {
-                let hit = |a: gfx::Pos2| gfx::Rect::from_min_size(a, gfx::vec2(hs, hs)).contains(m);
-                if hit(xx) {
+                if hover && over(xx) {
                     action = Some((1, b.clone()));
-                } else if hit(pen) {
+                } else if hover && over(pen) {
                     action = Some((0, b.clone()));
-                } else if !b.scale_key.is_empty() && hit(sz) {
+                } else if hover && !b.scale_key.is_empty() && over(sz) {
                     action = Some((2, b.clone()));
                 } else if rect.contains(m) && action.is_none() {
                     action = Some((3, b.clone()));
                 }
             }
         }
-        // Mitte: Titel und „Mod-Menü“ im Stil der Spielmenüs
-        let gold = Color32::from_rgb(248, 208, 64);
+        // Mitte: Logo und ein schmaler Knopf „Mod-Menü“
         let c = r.center();
-        let tp = (gp * 2.0).round().max(2.0);
-        let title = "ZELDA CORE";
-        crate::pixfont::text(p, c + gfx::vec2(tp, tp - 34.0 * gp), gfx::Align2::CENTER_TOP, title, tp, Color32::from_rgb(16, 16, 32));
-        crate::pixfont::text(p, c - gfx::vec2(0.0, 34.0 * gp), gfx::Align2::CENTER_TOP, title, tp, gold);
+        let lp = (gp * 1.5).max(1.5);
+        // eigenes Zeichen: goldene Raute mit „Z“, daneben der Name
+        let em = 7.0 * lp;
+        let ec = c - gfx::vec2(crate::pixfont::width("ZELDA CORE", lp) * 0.5 + em * 0.2, 18.0 * gp);
+        let pts = [ec + gfx::vec2(0.0, -em), ec + gfx::vec2(em, 0.0), ec + gfx::vec2(0.0, em), ec + gfx::vec2(-em, 0.0)];
+        for k in 0..4 {
+            p.line_segment([pts[k], pts[(k + 1) % 4]], Stroke::new(lp * 0.9, gold));
+        }
+        crate::pixfont::text(p, ec, gfx::Align2::CENTER_CENTER, "Z", lp, Color32::WHITE);
+        crate::pixfont::text(p, ec + gfx::vec2(em * 1.5, 0.0), gfx::Align2::LEFT_CENTER, "ZELDA CORE", lp, Color32::WHITE);
         let label = tr(en, "MOD-MENÜ", "MOD MENU");
-        let bw = (crate::pixfont::width(label, gp) + 24.0 * gp).max(90.0 * gp);
-        let bb = gfx::Rect::from_center_size(c + gfx::vec2(0.0, 2.0 * gp), gfx::vec2(bw, 16.0 * gp));
+        let bp = (gp * 0.75).max(1.0);
+        let bw = crate::pixfont::width(label, bp) + 20.0 * bp;
+        let bb = gfx::Rect::from_center_size(c + gfx::vec2(0.0, -4.0 * gp), gfx::vec2(bw, 12.0 * bp));
         let over_btn = pos.is_some_and(|m| bb.contains(m));
-        p.rect_filled(bb, 0.0, if over_btn { Color32::from_rgb(24, 40, 96) } else { Color32::from_rgb(8, 16, 40) });
-        p.rect_stroke(bb, 0.0, Stroke::new(gp, Color32::WHITE));
-        p.rect_stroke(bb.shrink(2.0 * gp), 0.0, Stroke::new(gp, gold));
-        crate::pixfont::text(p, bb.center() - gfx::vec2(0.0, 3.5 * gp), gfx::Align2::CENTER_TOP, label, gp, Color32::WHITE);
-        let hint = tr(en, "ZIEHEN: VERSCHIEBEN  ·  ECKE: GRÖSSE  ·  ESC: FERTIG", "DRAG: MOVE  ·  CORNER: SIZE  ·  ESC: DONE");
-        crate::pixfont::text(p, c + gfx::vec2(0.0, 16.0 * gp), gfx::Align2::CENTER_TOP, hint, (gp * 0.75).max(1.0), Color32::from_white_alpha(200));
+        p.rect_filled(bb, if hd { 4.0 } else { 0.0 }, if over_btn { Color32::from_rgb(36, 52, 100) } else { Color32::from_rgba_unmultiplied(12, 18, 40, 235) });
+        p.rect_stroke(bb, if hd { 4.0 } else { 0.0 }, Stroke::new(1.0, if over_btn { gold } else { Color32::from_white_alpha(170) }));
+        crate::pixfont::text(p, bb.center(), gfx::Align2::CENTER_CENTER, label, bp, Color32::WHITE);
+        let hint = tr(en, "RECHTS-SHIFT / ESC: FERTIG", "RIGHT SHIFT / ESC: DONE");
+        crate::pixfont::text(p, c + gfx::vec2(0.0, 6.0 * gp), gfx::Align2::CENTER_TOP, hint, (gp * 0.6).max(1.0), Color32::from_white_alpha(170));
         if boxes.is_empty() {
             let none = tr(en, "KEINE MOD MIT ANZEIGE AN", "NO MOD WITH A DISPLAY IS ON");
-            crate::pixfont::text(p, c + gfx::vec2(0.0, 28.0 * gp), gfx::Align2::CENTER_TOP, none, (gp * 0.75).max(1.0), gold);
+            crate::pixfont::text(p, c + gfx::vec2(0.0, 14.0 * gp), gfx::Align2::CENTER_TOP, none, (gp * 0.6).max(1.0), gold);
         }
         if pressed && over_btn {
             self.hud_edit = false;

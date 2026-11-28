@@ -26,5 +26,6 @@ extern "C" fn post(api: *const Api) {
 crate::export_mod!(c"Uhr", c"Die echte Uhrzeit in einem Feld (auf Wunsch mit Sekunden); im HUD-Editor verschieb- und skalierbar.", pre: None, post: Some(post), games: api::GAMES_ALTTP | api::GAMES_MINISH, icon: Some(include_bytes!("../icon.png")), settings: &[
     crate::hud_settings!(),
     crate::hud_settings!(scale),
+    crate::hud_settings!(style),
     crate::setting!(c"seconds", c"Mit Sekunden|With seconds", setting::BOOL, 0, 0, 1),
 ]);

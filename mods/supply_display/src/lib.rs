@@ -28,4 +28,5 @@ extern "C" fn post(api: *const Api) {
 crate::export_mod!(c"Vorrats-Anzeige", c"Rubine, Bomben und Pfeile untereinander in einem Feld; im HUD-Editor verschieb- und skalierbar.", pre: None, post: Some(post), games: api::GAMES_ALTTP | api::GAMES_MINISH, icon: Some(include_bytes!("../icon.png")), settings: &[
     crate::hud_settings!(),
     crate::hud_settings!(scale),
+    crate::hud_settings!(style),
 ]);

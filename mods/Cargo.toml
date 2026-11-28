@@ -26,6 +26,10 @@ members = [
     "health_display",
     "supply_display",
     "keystrokes",
+    "step_counter",
+    "enemy_counter",
+    "rupee_rate",
+    "quicksave",
 ]
 
 [profile.release]

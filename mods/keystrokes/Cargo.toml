@@ -1,6 +1,6 @@
 [package]
 name = "keystrokes"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Zeigt, welche Tasten gerade gedrückt sind (Steuerkreuz, A, B, X, Y, L, R) – gut für Videos; im HUD-Editor verschieb- und skalierbar."
 

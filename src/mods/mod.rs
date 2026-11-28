@@ -131,6 +131,8 @@ pub struct SettingDef {
     pub key: String,
     pub label_de: String,
     pub label_en: String,
+    /// Möglichkeiten einer Auswahl (Deutsch, Englisch)
+    pub choices: Vec<(String, String)>,
     pub kind: u32,
     pub def: i32,
     pub min: i32,
@@ -962,6 +964,7 @@ impl Mods {
             g.store.keys = keys.into_iter().map(|k| k.to_ascii_lowercase()).collect();
         }
         let p = p.with_clip_rect(r);
+        let hd = crate::pixfont::smooth();
         let fid = gfx::FontId::monospace((7.0 * ky).max(10.0));
         // Färbungen über das ganze Bild (z. B. Tag & Nacht) zuerst – sonst lägen sie über den Anzeigen anderer Mods
         let full = |s: &&Shape| matches!(s, Shape::Rect(_, _, w, h, _) if *w as usize >= view_w && *h as usize >= view_h);
@@ -980,9 +983,18 @@ impl Mods {
                     let rect = gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h));
                     p.image(t, rect, gfx::Rect::from_min_max(gfx::pos2(0.0, 0.0), gfx::pos2(1.0, 1.0)), col(*tint));
                 }
-                Shape::Rect(x, y, w, h, c) => p.rect_filled(gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h)), 0.0, col(*c)),
+                Shape::Rect(x, y, w, h, c) => {
+                    // HD: weiche, runde Ecken (kleine Flächen und Färbungen übers ganze Bild bleiben eckig)
+                    let rr = if hd && *w >= 8 && *h >= 8 && (*w as usize) < view_w { (2.5 * ky).min(*h as f32 * ky * 0.3) } else { 0.0 };
+                    p.rect_filled(gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h)), rr, col(*c))
+                }
                 Shape::Line(x0, y0, x1, y1, w, c) => p.line_segment([at(*x0, *y0), at(*x1, *y1)], gfx::Stroke::new(w * ky, col(*c))),
-                Shape::Frame(x, y, w, h, bw, c) => p.rect_stroke(gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h)), 0.0, gfx::Stroke::new(bw * ky, col(*c))),
+                Shape::Frame(x, y, w, h, bw, c) => {
+                    let rr = if hd && *w >= 8 && *h >= 8 { (2.5 * ky).min(*h as f32 * ky * 0.3) } else { 0.0 };
+                    // HD: dünne, saubere Linie statt Spielpixel-breit
+                    let lw = if hd { (bw * ky * 0.5).max(1.0) } else { bw * ky };
+                    p.rect_stroke(gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h)), rr, gfx::Stroke::new(lw, col(*c)))
+                }
                 Shape::TextEx(x, y, c, t, scale, flags) => {
                     use api::text as tf;
                     let align = if flags & tf::CENTER != 0 {
@@ -1319,9 +1331,12 @@ mod dll {
                         if key.is_empty() {
                             continue;
                         }
-                        let label = text(x.label);
-                        let (de, en) = label.split_once('|').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((label.clone(), label.clone()));
-                        settings.push(SettingDef { key, label_de: de, label_en: en, kind: x.kind, def: x.def, min: x.min, max: x.max });
+                        let full = text(x.label);
+                        let (label, opts) = full.split_once('#').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((full.clone(), String::new()));
+                        let two = |t: &str| t.split_once('|').map(|(a, b)| (a.to_string(), b.to_string())).unwrap_or((t.to_string(), t.to_string()));
+                        let (de, en) = two(&label);
+                        let choices: Vec<(String, String)> = if opts.is_empty() { Vec::new() } else { opts.split(';').map(two).collect() };
+                        settings.push(SettingDef { key, label_de: de, label_en: en, choices, kind: x.kind, def: x.def, min: x.min, max: x.max });
                     }
                 }
             }
@@ -1531,7 +1546,7 @@ mod tests {
         m.set_values(&vals);
         // alle Mods mit Anzeige zusammen: Bild und Flächen für den HUD-Editor
         {
-            let hud: Vec<String> = ["fps_display", "clock", "coords", "death_counter", "session_timer", "health_display", "supply_display", "keystrokes", "speedrun", "day_night"].iter().map(|n| format!("dll:{n}.dll")).collect();
+            let hud: Vec<String> = ["fps_display", "clock", "coords", "death_counter", "session_timer", "health_display", "supply_display", "keystrokes", "speedrun", "step_counter", "enemy_counter", "rupee_rate"].iter().map(|n| format!("dll:{n}.dll")).collect();
             m.set_values(&HashMap::new());
             m.set_app_state(HashMap::from([
                 ("play_frames".to_string(), 3600 * 83 + 1234i64),
@@ -1547,10 +1562,18 @@ mod tests {
             for b in m.boxes() {
                 println!("  {} {} {},{} {}x{}", b.id, b.key, b.x, b.y, b.w, b.h);
             }
-            let mut px = g.frame.clone();
-            raster(&m.shown, &mut px, g.w, g.h);
-            let c: Vec<crate::gfx::Color32> = px.chunks_exact(4).map(|p| crate::gfx::Color32::from_rgb(p[0], p[1], p[2])).collect();
-            crate::devtest::bmp(&format!("{out}/hud_all.bmp"), g.w, g.h, &c);
+            for style in 0..4 {
+                let mut v: HashMap<String, HashMap<String, i32>> = HashMap::new();
+                for id in &hud {
+                    v.entry(id.clone()).or_default().insert("style".into(), style);
+                }
+                m.set_values(&v);
+                run(&mut m, &mut g, &hud, 2, 0x0080 | 0x0800);
+                let mut px = g.frame.clone();
+                raster(&m.shown, &mut px, g.w, g.h);
+                let c: Vec<crate::gfx::Color32> = px.chunks_exact(4).map(|p| crate::gfx::Color32::from_rgb(p[0], p[1], p[2])).collect();
+                crate::devtest::bmp(&format!("{out}/hud_style{style}.bmp"), g.w, g.h, &c);
+            }
             assert!(m.boxes().len() >= 9);
         }
         m.set_values(&vals);

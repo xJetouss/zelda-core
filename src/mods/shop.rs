@@ -111,6 +111,7 @@ fn versions() -> HashMap<String, String> {
 
 /// Mod wurde deinstalliert: Version vergessen
 fn forget_version(file: &str) {
+    let _g = VERSIONS_LOCK.lock().unwrap();
     let mut m = versions();
     if m.remove(file).is_some() {
         if let Ok(s) = serde_json::to_vec_pretty(&m) {
@@ -119,7 +120,12 @@ fn forget_version(file: &str) {
     }
 }
 
+/// `shop.json` wird von mehreren Downloads gleichzeitig geschrieben („Alle holen“): nacheinander, sonst gehen Einträge
+/// verloren
+static VERSIONS_LOCK: Mutex<()> = Mutex::new(());
+
 fn save_version(file: &str, v: &str) {
+    let _g = VERSIONS_LOCK.lock().unwrap();
     let mut m = versions();
     m.insert(file.to_string(), v.to_string());
     if let Ok(s) = serde_json::to_vec_pretty(&m) {

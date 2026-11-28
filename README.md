@@ -1,4 +1,4 @@
-# Zelda Core 0.58 – A Link to the Past & The Minish Cap
+# Zelda Core 0.59 – A Link to the Past & The Minish Cap
 
 Eigener SNES-Emulator in Rust, zugeschnitten auf *The Legend of Zelda: A Link to the Past*.
 **Keine ROM enthalten** – du brauchst eine Kopie deines eigenen Moduls (`.sfc`/`.smc`).
@@ -250,7 +250,7 @@ In der App steckt keine Mod. Menü *Mods* → „Mod-Liste…“ öffnet ein eig
 GitHub-Release „mods“ dieses Repositorys): „Holen“ bzw. „Alle holen“ installiert sie in den Ordner `mods` neben der .exe,
 der Schalter daneben schaltet sie an und aus. Neue Versionen erscheinen dort als „Update“. Jede Mod hat ein eigenes Bild
 und zeigt, in welchen Spielen sie läuft (A Link to the Past, The Minish Cap oder beide).
-**HUD-Editor** (Menü *Mods* → „Anzeigen verschieben“): alle Anzeigen der Mods mit der Maus verschieben, an der Ecke
+**HUD-Editor** (Rechts-Shift oder Menü *Mods* → „Anzeigen verschieben“): alle Anzeigen der Mods mit der Maus verschieben, an der Ecke
 unten rechts die Größe ändern, Stift = Einstellungen, X = Mod aus, in der Mitte „Mod-Menü“, Esc beendet.
 Updates gelten sofort (ohne Neustart). Der Papierkorb deinstalliert eine Mod, „Alle deinstallieren“ alle auf einmal.
 Mods mit Einstellungen haben ein Zahnrad (auch Rechtsklick auf die Zeile): Schalter, Zahlen und Positionen, die man
@@ -274,6 +274,10 @@ In der Mod-Liste (Quelltext in `mods/`, jede Mod eine eigene DLL):
 | Münz-Klang | eigener Ton bei jeder Rubine (Ton-Schnittstelle) | beide |
 | FPS-Anzeige, Uhr, Koordinaten, Todeszähler, Sitzungszeit | Anzeigen im Stil der Spielmenüs | beide |
 | Lebensanzeige, Vorrats-Anzeige, Tasten-Anzeige | Leben als Zahl, Rubine/Bomben/Pfeile, gedrückte Tasten | beide |
+| Schrittzähler, Rubine pro Minute, Schnellspeichern (F5/F9) | Strecke, Sammel-Tempo, Spielstand per Taste | beide |
+| Gegner besiegt | Zähler des Spiels | Minish Cap |
+
+Alle Anzeigen haben vier Stile (Spielmenü, Schlicht, Hell, Nur Text); im HD-Modus mit weicher Schrift und runden Ecken.
 
 **Eigene Mods** sind Rust-DLLs (Schnittstelle `assets/mod_template/src/api.rs`, Version 8; ältere Mods ab Version 3 laufen
 weiter). Ab Version 8 meldet eine Mod die Fläche ihrer Anzeige für den HUD-Editor (`hud_box`). Ab Version 7 zeichnet eine Mod Text in der Pixelschrift des Spiels (Größe, Rand, Ausrichtung), Linien und

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "clock"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "coin_sound"
@@ -12,7 +12,7 @@ version = "0.4.0"
 
 [[package]]
 name = "coords"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "crown"
@@ -20,15 +20,19 @@ version = "0.5.0"
 
 [[package]]
 name = "day_night"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "death_counter"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "double_rupees"
 version = "0.5.0"
+
+[[package]]
+name = "enemy_counter"
+version = "0.1.0"
 
 [[package]]
 name = "enemy_hp"
@@ -36,7 +40,7 @@ version = "0.4.0"
 
 [[package]]
 name = "fps_display"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "full_supply"
@@ -48,7 +52,7 @@ version = "0.4.0"
 
 [[package]]
 name = "health_display"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "heart_regen"
@@ -60,7 +64,7 @@ version = "0.5.0"
 
 [[package]]
 name = "keystrokes"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "magic_regen"
@@ -71,12 +75,20 @@ name = "one_hit"
 version = "0.4.0"
 
 [[package]]
+name = "quicksave"
+version = "0.1.0"
+
+[[package]]
 name = "rainbow_enemies"
 version = "0.4.0"
 
 [[package]]
-name = "session_timer"
+name = "rupee_rate"
 version = "0.1.0"
+
+[[package]]
+name = "session_timer"
+version = "0.2.0"
 
 [[package]]
 name = "slowmo"
@@ -84,11 +96,15 @@ version = "0.5.0"
 
 [[package]]
 name = "speedrun"
-version = "0.8.0"
+version = "0.9.0"
+
+[[package]]
+name = "step_counter"
+version = "0.1.0"
 
 [[package]]
 name = "supply_display"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "tunic_colors"

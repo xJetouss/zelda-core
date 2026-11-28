@@ -444,6 +444,7 @@ pub struct App {
     /// Ziehen im HUD-Editor: (Mod, Positions-Schlüssel, Größen-Schlüssel, Größe ändern?, Maus am Anfang, Wert am Anfang, Kasten am Anfang)
     pub(crate) hud_drag: Option<HudDrag>,
     pub(crate) hud_mouse_prev: bool,
+    rshift_prev: bool,
     /// Bilder der App seit dem Start (für Mods: `app::SESSION_FRAMES`)
     mod_frames: u64,
     /// GBA-Modus (z. B. The Minish Cap, Kern mGBA)
@@ -692,6 +693,7 @@ impl App {
             hud_edit: false,
             hud_drag: None,
             hud_mouse_prev: false,
+            rshift_prev: false,
             mod_frames: 0,
             gba: Default::default(),
             win_controls: false,
@@ -3601,6 +3603,15 @@ impl App {
         self.hotkeys(ctx);
         self.handle_rebind(ctx);
         let (mut pad, turbo, double, rewind) = self.gather_input(ctx);
+        // Rechts-Shift: HUD-Editor an/aus (wie das Mod-Menü bei PC-Spielen)
+        {
+            let rshift = focused && unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(0xA1) } as u16 & 0x8000 != 0;
+            if rshift && !self.rshift_prev && (self.game.is_some() || self.gba.active()) {
+                self.hud_edit = !self.hud_edit;
+                self.hud_drag = None;
+            }
+            self.rshift_prev = rshift;
+        }
         // HUD-Editor: Eingaben gehen nicht ans Spiel (die Maus verschiebt die Anzeigen)
         if self.hud_edit {
             pad = 0;

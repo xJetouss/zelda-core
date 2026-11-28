@@ -1999,6 +1999,18 @@ impl Root {
                     let on = cur.unwrap_or(d.def) != 0;
                     rows.push(switch(format!("ms-{}", d.key), label, on, true, cx, move |r| set(r, &idk, &kk, Some((!on) as i32))).into_any_element());
                 }
+                setting::CHOICE => {
+                    let v = cur.unwrap_or(d.def);
+                    let mut rowv = row().gap(px(6.0)).items_center().px(px(6.0)).flex_wrap().child(div().w_full().child(label));
+                    for (k, (cde, cen)) in d.choices.iter().enumerate() {
+                        let (i2, k2) = (idk.clone(), kk.clone());
+                        let txt = if en { cen.clone() } else { cde.clone() };
+                        let sel = v == k as i32;
+                        let b = button(format!("ms-{}-{k}", d.key), if sel { format!("● {txt}") } else { txt }, !sel, cx, move |r| set(r, &i2, &k2, Some(k as i32)));
+                        rowv = rowv.child(b);
+                    }
+                    rows.push(rowv.into_any_element());
+                }
                 setting::INT => {
                     let v = cur.unwrap_or(d.def).clamp(d.min, d.max);
                     let step = ((d.max - d.min) / 20).max(1);

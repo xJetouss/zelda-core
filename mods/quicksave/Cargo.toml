@@ -1,0 +1,8 @@
+[package]
+name = "quicksave"
+version = "0.1.0"
+edition = "2021"
+description = "F5 speichert den Spielstand auf einen Platz, F9 lädt ihn wieder (Platz einstellbar)."
+
+[lib]
+crate-type = ["cdylib"]

@@ -147,6 +147,9 @@ pub mod setting {
     /// Position auf dem Spielbild (zum Ziehen); Wert: x in den unteren, y in den oberen 16 Bit (je mit Vorzeichen).
     /// `def` = `UNSET`: die Mod nimmt ihren eigenen Platz, bis der Spieler einen wählt
     pub const POS: u32 = 2;
+    /// Auswahl aus mehreren Möglichkeiten (Wert 0, 1, 2 …). Die Möglichkeiten stehen in der Beschriftung nach `#`,
+    /// getrennt mit `;`, jeweils „Deutsch|English“: `c"Stil|Style#Spielmenü|Game menu;Schlicht|Plain"`
+    pub const CHOICE: u32 = 3;
     /// noch nicht gesetzt (Position) bzw. unbekannter Schlüssel
     pub const UNSET: i32 = i32::MIN;
 

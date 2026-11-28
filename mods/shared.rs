@@ -131,12 +131,40 @@ pub fn hud_scale(g: &Game, key: &str) -> f32 {
     g.setting_int(key, 100).clamp(50, 400) as f32 / 100.0
 }
 
-/// Feld wie im Item-Menü: dunkelblau, weiße Linie außen, goldene innen
+/// Stil der Anzeige (Einstellung „style“): 0 Spielmenü, 1 Schlicht, 2 Hell, 3 Nur Text
+pub fn hud_style(g: &Game) -> i32 {
+    g.setting_int("style", 0).clamp(0, 3)
+}
+
+/// Textfarbe passend zum Stil: auf hellem Feld dunkel (Weiß wird fast schwarz, Farben werden kräftig dunkel)
+pub fn hud_col(g: &Game, c: u32) -> u32 {
+    if hud_style(g) != 2 {
+        return c;
+    }
+    if c == HUD_WHITE {
+        return 0x182030FF;
+    }
+    let f = |v: u32| (v & 0xFF) * 45 / 100;
+    f(c >> 24) << 24 | f(c >> 16) << 16 | f(c >> 8) << 8 | (c & 0xFF)
+}
+
+/// Feld der Anzeige im gewählten Stil: Spielmenü (dunkelblau, weiß/gold), Schlicht (dunkel durchscheinend), Hell
+/// (hell mit dunklem Rand) oder nur Text (kein Feld)
 pub fn hud_panel(g: &Game, x: i32, y: i32, w: i32, h: i32, k: f32) {
-    g.rect(x, y, w, h, 0x081028E0);
-    g.frame_rect(x, y, w, h, k.max(1.0), HUD_WHITE);
-    let i = (2.0 * k).round().max(2.0) as i32;
-    g.frame_rect(x + i, y + i, w - 2 * i, h - 2 * i, (k * 0.6).max(0.6), 0xF8D040B0);
+    match hud_style(g) {
+        1 => g.rect(x, y, w, h, 0x000000A8),
+        2 => {
+            g.rect(x, y, w, h, 0xF0F0E8E8);
+            g.frame_rect(x, y, w, h, k.max(1.0) * 0.6, 0x283048FF);
+        }
+        3 => {}
+        _ => {
+            g.rect(x, y, w, h, 0x081028E0);
+            g.frame_rect(x, y, w, h, k.max(1.0), HUD_WHITE);
+            let i = (2.0 * k).round().max(2.0) as i32;
+            g.frame_rect(x + i, y + i, w - 2 * i, h - 2 * i, (k * 0.6).max(0.6), 0xF8D040B0);
+        }
+    }
 }
 
 /// Anzeige aus Zeilen (Text, Farbe, Größe 1 = normal) zeichnen: Feld, Pixelschrift, Fläche für den HUD-Editor.
@@ -151,19 +179,25 @@ pub fn hud_lines(g: &Game, pos_key: &str, scale_key: &str, def: (i32, i32), line
     hud_panel(g, x, y, w, h, k);
     let mut yy = y + pad;
     for ((t, c, s), lh) in lines.iter().zip(&hs) {
-        let flags = text::PIXEL | if *s > 1.0 { text::OUTLINE } else { text::SHADOW } | text::CENTER;
-        g.text_ex(x + w / 2, yy, t, *c, s * k, flags);
+        // nur Text: immer mit Rand (sonst auf hellem Grund unlesbar)
+        let edge = match hud_style(g) {
+            2 => 0,
+            3 => text::OUTLINE,
+            _ if *s > 1.0 => text::OUTLINE,
+            _ => text::SHADOW,
+        };
+        g.text_ex(x + w / 2, yy, t, hud_col(g, *c), s * k, text::PIXEL | edge | text::CENTER);
         yy += lh;
     }
     g.hud_box(pos_key, scale_key, x, y, w, h);
     (x, y, w, h)
 }
 
-/// Standardplatz einer Anzeige: Raster unten rechts (Nummer 0, 1, 2 …: je 3 übereinander, dann eine Spalte weiter
-/// links), über der Anzeige des Spiels – im HUD-Editor frei verschiebbar
+/// Standardplatz einer Anzeige: Raster unten rechts (Nummer 0, 1, 2 …) – im HUD-Editor frei verschiebbar
 pub fn hud_default(g: &Game, slot: i32) -> (i32, i32) {
     let (sw, sh) = g.screen();
-    let (col, row) = (slot / 3, slot % 3);
+    // rechts drei Spalten nebeneinander, dann eine Reihe höher (unten links bleibt frei für die Tasten-Anzeige)
+    let (col, row) = (slot % 3, slot / 3);
     (sw - 66 - col * 68, sh - 46 - row * 36)
 }
 
@@ -175,6 +209,9 @@ macro_rules! hud_settings {
     };
     (scale) => {
         crate::setting!(c"scale", c"Größe (Prozent)|Size (percent)", setting::INT, 100, 50, 400)
+    };
+    (style) => {
+        crate::setting!(c"style", c"Stil|Style#Spielmenü|Game menu;Schlicht|Plain;Hell|Light;Nur Text|Text only", setting::CHOICE, 0, 0, 3)
     };
 }
 

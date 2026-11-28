@@ -28,8 +28,8 @@ extern "C" fn post(api: *const Api) {
     // Raster 6×3: links Steuerkreuz, rechts L R / Y X / B A
     let w = 6 * c + 5 * gap + 2 * pad_px + c / 2;
     let h = 3 * c + 2 * gap + 2 * pad_px;
-    // Standard: unten links
-    let (x, y) = g.setting_pos("pos").unwrap_or((4, g.screen().1 - h - 4));
+    // Standard: links, unter dem Platz des Speedrun-Timers
+    let (x, y) = g.setting_pos("pos").unwrap_or((4, 52));
     hud_panel(&g, x, y, w, h, k);
     let cell = |col: f32, row: i32, label: &str, bit: u16| {
         let cx = x + pad_px + (col * (c + gap) as f32) as i32;
@@ -55,4 +55,5 @@ extern "C" fn post(api: *const Api) {
 crate::export_mod!(c"Tasten-Anzeige", c"Zeigt, welche Tasten gerade gedrückt sind (Steuerkreuz, A, B, X, Y, L, R) – gut für Videos; im HUD-Editor verschieb- und skalierbar.", pre: Some(pre), post: Some(post), games: api::GAMES_ALTTP | api::GAMES_MINISH, icon: Some(include_bytes!("../icon.png")), settings: &[
     crate::hud_settings!(),
     crate::hud_settings!(scale),
+    crate::hud_settings!(style),
 ]);

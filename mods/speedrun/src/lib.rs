@@ -107,17 +107,18 @@ fn draw(g: &Game, t: u64, fps: u64, splits: &[(String, u64)]) {
     hud_panel(g, x, y, w, h, k);
     g.hud_box("pos", "scale", x, y, w, h);
     // Zeit: weiß, mit dunklem Rand
-    g.text_ex(x + w / 2, y + pad, &main, 0xFFFFFFFF, big, text::PIXEL | text::OUTLINE | text::CENTER);
+    g.text_ex(x + w / 2, y + pad, &main, hud_col(g, HUD_WHITE), big, text::PIXEL | if hud_style(g) == 2 { 0 } else { text::OUTLINE } | text::CENTER);
     // Zwischenzeiten: Name links (gold), Zeit rechts (hellblau)
     for (j, (name, tm)) in rows.iter().enumerate() {
         let ry = y + pad + main_h + pad / 2 + j as i32 * line_h;
-        g.text_ex(x + pad, ry, name, 0xF8D040FF, small, text::PIXEL | text::SHADOW);
-        g.text_ex(x + w - pad, ry, tm, 0xA0E0FFFF, small, text::PIXEL | text::SHADOW | text::RIGHT);
+        g.text_ex(x + pad, ry, name, if hud_style(g) == 2 { 0x806010FF } else { HUD_GOLD }, small, text::PIXEL | if hud_style(g) == 2 { 0 } else { text::SHADOW });
+        g.text_ex(x + w - pad, ry, tm, if hud_style(g) == 2 { 0x205080FF } else { HUD_BLUE }, small, text::PIXEL | if hud_style(g) == 2 { 0 } else { text::SHADOW } | text::RIGHT);
     }
 }
 
 crate::export_mod!(c"Speedrun-Timer", c"Spielzeit des Spielstands mit Zwischenzeiten (Amulette und Kristalle bzw. die vier Elemente).", pre: None, post: Some(post), games: api::GAMES_ALTTP | api::GAMES_MINISH, icon: Some(include_bytes!("../icon.png")), settings: &[
     crate::setting!(c"pos", c"Position des Timers|Timer position", setting::POS, setting::UNSET, 0, 0),
+    crate::hud_settings!(style),
     crate::setting!(c"scale", c"Größe (Prozent)|Size (percent)", setting::INT, 100, 50, 300),
     crate::setting!(c"splits", c"Zwischenzeiten zeigen|Show splits", setting::BOOL, 1, 0, 1),
     crate::setting!(c"rows", c"Zwischenzeiten (Anzahl)|Splits (count)", setting::INT, 3, 1, 8),
