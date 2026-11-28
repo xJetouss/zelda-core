@@ -45,6 +45,8 @@ pub struct Slot {
     audio_acc: f64,
     /// deutsche BG3-Belegung (HUD/Schrift, VRAM 0x6000..0x8000) beim Wechsel zu Zelda 3 – zum Zurücksetzen
     de_bg3: Option<Vec<u16>>,
+    /// geladene ROM hat den deutschen Schriftzug „-ENERGIE-“ (einmal gesucht)
+    de_label: Option<bool>,
     /// Die CPU der Emulation steht in der Hauptschleife (vorher lief das Spiel in der Emulation) – nur dann kann
     /// zurückgeschaltet werden
     cpu_ok: bool,
@@ -171,8 +173,17 @@ mod run {
             // deutsche ROM: Zelda 3 baut die Anzeige oben aus der US-Vorlage – dort ist der Schriftzug „-LIFE-“
             // gespiegelt aus 3 Zeichen; mit der deutschen Schrift wird daraus „-E-IER(-3-“. Deutschen Schriftzug
             // „-ENERGIE-“ (6 eigene Zeichen) einsetzen, im HUD-Puffer und im Grafikspeicher
-            if s.z3.de_bg3.is_some() {
-                fix_de_label(&mut b.wram[0xC700 + 22 * 2..0xC700 + 28 * 2], &mut b.ppu.vram[0x6040 + 22..0x6040 + 28]);
+            // deutsche ROM (auch beim Start direkt im Zelda-3-Modus, ohne Umrechnung der Belegung): Schriftzug im
+            // HUD-Puffer und dort im Grafikspeicher, wohin das Spiel die Anzeige schreibt ($0219)
+            let de = *s.z3.de_label.get_or_insert_with(|| {
+                let pat: Vec<u8> = LABEL_DE.iter().flat_map(|w| w.to_le_bytes()).collect();
+                b.rom.windows(pat.len()).any(|w| w == &pat[..])
+            });
+            if de {
+                let hud = (ram[0x219] as usize | (ram[0x21A] as usize) << 8) & 0x7FFF;
+                let at = if hud + 28 <= 0x8000 { hud } else { 0x6040 };
+                let (buf, vram) = (&mut b.wram[0xC700 + 22 * 2..0xC700 + 28 * 2], &mut b.ppu.vram[at + 22..at + 28]);
+                fix_de_label(buf, vram);
             }
             b.ppu.cgram.copy_from_slice(std::slice::from_raw_parts(pl_z3_cgram(), 0x100));
             let oam = std::slice::from_raw_parts(pl_z3_oam() as *const u8, 544);
@@ -203,11 +214,17 @@ mod run {
     /// Spielstand geladen (Emulation, deutsche Belegung): ein aus dem Zelda-3-Modus mitgespeicherter US-Schriftzug
     /// über den Herzen wird zum deutschen (HUD-Puffer und Tilemap bei 0x7840)
     pub fn fix_saved_label(s: &mut Snes) {
-        let p = &s.bus.ppu;
-        if p.r.bg_nba[2] != 0x6000 || p.r.bg_sc[2] != 0x7A {
+        // nur mit der deutschen ROM (sie enthält den deutschen Schriftzug)
+        let pat: Vec<u8> = LABEL_DE.iter().flat_map(|w| w.to_le_bytes()).collect();
+        if !s.bus.rom.windows(pat.len()).any(|w| w == &pat[..]) {
             return;
         }
-        fix_de_label(&mut s.bus.wram[0xC700 + 22 * 2..0xC700 + 28 * 2], &mut s.bus.ppu.vram[0x7840 + 22..0x7840 + 28]);
+        // Tilemap der Anzeige: deutsche Belegung (0x7840) oder – Spielstand aus dem Zelda-3-Modus – US (0x6040)
+        for at in [0x7840usize, 0x6040] {
+            let mut buf = s.bus.wram[0xC700 + 22 * 2..0xC700 + 28 * 2].to_vec();
+            fix_de_label(&mut buf, &mut s.bus.ppu.vram[at + 22..at + 28]);
+            s.bus.wram[0xC700 + 22 * 2..0xC700 + 28 * 2].copy_from_slice(&buf);
+        }
     }
 
     /// Schriftzug über den Herzen: US-Vorlage (Zelda 3) und deutsche ROM (Spalten 22..27 der ersten HUD-Zeile)
