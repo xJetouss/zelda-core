@@ -1883,7 +1883,7 @@ impl App {
         let dq = self.s.dpad_quickmenu;
         let mut l3 = false;
         let mut minus = false;
-        // Steuerkreuz am Controller: bewegt Link nicht, ↑ = Spiegel (Welt wechseln) (Menüs bedient es weiter)
+        // Steuerkreuz am Controller: bewegt Link nicht, ↓ = Spiegel (Welt wechseln) (Menüs bedient es weiter)
         let dfree = self.s.dpad_no_move;
         let mut ctl_dpad = 0u16;
         let mut qm_pad = false;
@@ -3722,8 +3722,9 @@ impl App {
             return;
         }
         if !self.win_states && !self.qm.open && self.game.is_some() {
-            // ↑: mit dem Spiegel sofort die Welt wechseln (danach ist wieder das alte Item auf Y)
-            if dp & (1 << 11) != 0 && !self.s.x_slot {
+            // ↓ (und ↑, solange ↑ nicht das X-Item wählt): mit dem Spiegel sofort die Welt wechseln (danach ist wieder
+            // das alte Item auf Y)
+            if dp & (1 << 10) != 0 || (dp & (1 << 11) != 0 && !self.s.x_slot) {
                 if let Some(g) = &self.game {
                     let has_mirror = quickmenu::entries(&g.snes).iter().any(|e| e.idx == 20);
                     if has_mirror && !self.x_using && self.x_force.is_none() && quickmenu::can_use(&g.snes) {

@@ -1453,7 +1453,7 @@ impl Root {
                 v.push(slider(self, "deadzone", t("Stick-Totzone", "Stick dead zone"), dz, 0.1, 0.9, 0.0, format!("{dz:.2}"), true, cx, |r, x| r.app.s.deadzone = x as f32).into_any_element());
                 chk!("block_opp", t("Gegenrichtungen: zuletzt gedrückte gewinnt (flüssige Richtungswechsel)", "Opposite directions: last pressed wins (smooth direction changes)"), s.block_opposite);
                 chk!("dpad_qm", t("Controller: Steuerkreuz rechts = Schnellmenü", "Controller: d-pad right = quick menu"), s.dpad_quickmenu);
-                chk!("dpad_nomove", t("Controller: Steuerkreuz bewegt Link nicht (↑ mit Spiegel: Welt wechseln)", "Controller: d-pad does not move Link (↑ with mirror: switch worlds)"), s.dpad_no_move);
+                chk!("dpad_nomove", t("Controller: Steuerkreuz bewegt Link nicht (↓ mit Spiegel: Welt wechseln)", "Controller: d-pad does not move Link (↓ with mirror: switch worlds)"), s.dpad_no_move);
                 v.push(Self::note(format!("{} {}", t("Tastatur: Schnellmenü =", "Keyboard: quick menu ="), self.hk("quickmenu"))));
             }
             6 => {
