@@ -245,6 +245,14 @@ fn dev_dmaps() {
         let names: Vec<String> = (0..m.floors.len()).map(|k| m.floor_name(k)).collect();
         println!("  {:2} {:22} Etagen {:?} Räume {rooms}", i, crate::world::DMAP_NAMES[i].0, names);
     }
+    for (i, m) in maps.iter().enumerate() {
+        let mut rooms: Vec<u16> = m.floors.iter().flat_map(|f| f.iter().map(|&r| r as u16)).filter(|&r| r != 0x0F).collect();
+        rooms.sort();
+        rooms.dedup();
+        if rooms.iter().any(|&r| r < 0x20) {
+            println!("  Räume {} {}: {:X?}", i, crate::world::DMAP_NAMES[i].0, rooms);
+        }
+    }
     let t = crate::randomizer::find_chest_table(&rom);
     let st = crate::tracker::find_static_items(&rom);
     let ents = crate::world::find_entrances(&rom);
@@ -252,6 +260,11 @@ fn dev_dmaps() {
     let dch: usize = locs.iter().filter(|l| l.dungeon.is_some() && l.kind == crate::world::LocKind::Chests).map(|l| l.total()).sum();
     let cch: usize = locs.iter().filter(|l| l.dungeon.is_none() && l.kind == crate::world::LocKind::Chests).map(|l| l.total()).sum();
     println!("Truhen in Dungeons {dch}, in Höhlen {cch}, gesamt Tabelle {}", t.as_ref().map_or(0, |t| t.chests.len()));
+    for l in locs.iter().filter(|l| l.kind == crate::world::LocKind::Chests && l.dungeon.is_none()) {
+        if let crate::world::Check::Chests(list) = &l.check {
+            println!("  HÖHLE {} : {:X?}", l.name_de, list);
+        }
+    }
     for l in locs.iter().filter(|l| l.kind == crate::world::LocKind::Chests && l.dungeon.is_some()) {
         println!("  {} ({})", l.name_de, l.total());
     }

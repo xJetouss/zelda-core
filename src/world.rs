@@ -654,8 +654,17 @@ pub fn build_locations(rom: &[u8], chests: Option<&ChestTable>, statics: &[Stati
     if let Some(t) = chests {
         let mut dgroups: Vec<(u8, Vec<(u16, u8)>)> = Vec::new();
         let mut groups: Vec<(usize, Vec<(u16, u8)>)> = Vec::new();
+        // Raum ohne eigenen Grundriss-Eintrag, der selbst kein Eingang ist, aber direkt an einen Dungeon-Raum grenzt:
+        // gehört zu diesem Dungeon (z. B. Raum 0x05 neben dem Schildkrötenfels – keine Höhle am Dunklen Todesberg)
+        let near_dungeon = |room: u16| -> Option<u8> {
+            if ents.iter().any(|e| e.room == room) {
+                return None;
+            }
+            let cand = [room.wrapping_sub(1), room + 1, room.wrapping_sub(16), room + 16];
+            cand.iter().enumerate().filter(|(k, q)| *k >= 2 || **q / 16 == room / 16).find_map(|(_, &q)| room_dungeon(maps, q))
+        };
         for c in &t.chests {
-            if let Some(d) = room_dungeon(maps, c.room) {
+            if let Some(d) = room_dungeon(maps, c.room).or_else(|| near_dungeon(c.room)) {
                 match dgroups.iter_mut().find(|g| g.0 == d) {
                     Some(g) => g.1.push((c.room, c.index_in_room)),
                     None => dgroups.push((d, vec![(c.room, c.index_in_room)])),

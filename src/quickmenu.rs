@@ -576,6 +576,107 @@ mod tests {
         println!("HUD-Ziel {:04X}", s.bus.wram[0x219] as u16 | (s.bus.wram[0x21A] as u16) << 8);
     }
 
+    /// ganzes Bild in der Emulation und im Zelda-3-Modus (`PASTLINK_OUT/screen_*.bmp`)
+    #[test]
+    #[ignore]
+    fn dev_z3_screen() {
+        let Some((rom, sram, path)) = crate::recomp::app_rom_for_tests() else { return };
+        let out = std::env::var("PASTLINK_OUT").unwrap_or(".".into());
+        let mut s = Snes::new(Arc::new(rom), sram, false);
+        s.load_state(&std::fs::read(path.with_extension("ss1")).unwrap()).unwrap();
+        let shot = |s: &Snes, tag: &str| {
+            let fb = s.framebuffer();
+            let px: Vec<crate::gfx::Color32> = fb[..256 * 224].iter().map(|&c| {
+                let f = |v: u16| ((v & 31) << 3) as u8;
+                crate::gfx::Color32::from_rgb(f(c), f(c >> 5), f(c >> 10))
+            }).collect();
+            crate::devtest::bmp(&format!("{out}/screen_{tag}.bmp"), 256, 224, &px);
+        };
+        for _ in 0..3 {
+            s.run_frame();
+        }
+        shot(&s, "emu");
+        println!("Modus {:02X} Gebiet {:02X} Welt {:02X}", r8(&s, 0x7E0010), r8(&s, 0x7E008A), r8(&s, 0x7EF3CA));
+        let mut z = s.clone();
+        crate::z3::sync(&mut z, true).unwrap();
+        for _ in 0..60 {
+            z.run_frame();
+            z.bus.apu.dsp.out.clear();
+        }
+        shot(&z, "z3");
+        for _ in 0..60 {
+            s.run_frame();
+            s.bus.apu.dsp.out.clear();
+        }
+        shot(&s, "emu60");
+    }
+
+    /// Kacheln des aktuellen Gebiets im Spielstand mit einem frisch geladenen Gebiet vergleichen
+    #[test]
+    #[ignore]
+    fn dev_tile_diff() {
+        let Some((rom, sram, path)) = crate::recomp::app_rom_for_tests() else { return };
+        let orig = crate::alttp::prepare_rom(std::fs::read(&path).unwrap()).unwrap().0;
+        let mut s = Snes::new(Arc::new(rom), sram, false);
+        s.load_state(&std::fs::read(path.with_extension("ss1")).unwrap()).unwrap();
+        for _ in 0..3 {
+            s.run_frame();
+        }
+        let area = r8(&s, 0x7E040A);
+        let live: Vec<u16> = (0..4096).map(|i| s.bus.wram[0x2000 + i * 2] as u16 | (s.bus.wram[0x2001 + i * 2] as u16) << 8).collect();
+        let skip: Vec<u8> = (0..=255u8).filter(|&a| a != area).collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        crate::teleport::capture_areas(&s, &orig, &skip, tx);
+        let Ok((id, fresh)) = rx.try_recv() else { panic!("Gebiet {area:02X} nicht geladen") };
+        let lx = (s.bus.wram[0x22] as u16 | (s.bus.wram[0x23] as u16) << 8) as i32;
+        let ly = (s.bus.wram[0x20] as u16 | (s.bus.wram[0x21] as u16) << 8) as i32;
+        println!("Gebiet {area:02X} (frisch {id:02X}), Link bei {lx},{ly}");
+        let mut n = 0;
+        for i in 0..4096 {
+            if live[i] != fresh.m16[i] {
+                n += 1;
+                if n <= 40 {
+                    println!("  Zelle {:2},{:2}: Spielstand {:04X}, frisch {:04X}", i % 64, i / 64, live[i], fresh.m16[i]);
+                }
+            }
+        }
+        println!("{n} Zellen anders");
+        // Zelda-3-Modus: aus dem Gebiet hinaus und wieder hinein laufen (Zelda 3 lädt es dann selbst)
+        if std::env::var_os("Z3").is_some() {
+            let mut z = s.clone();
+            crate::z3::sync(&mut z, true).unwrap();
+            let walk = |z: &mut Snes, pad: u16, n: u32| {
+                for _ in 0..n {
+                    z.bus.joy[0] = pad;
+                    z.run_frame();
+                    z.bus.apu.dsp.out.clear();
+                }
+            };
+            // über einen Eingang des Gebiets hinein und zu Fuß hinaus (wie die Gebiets-Aufnahme)
+            let parents = crate::teleport::area_parents();
+            let ents = crate::world::find_entrances(&orig);
+            let e = ents.iter().find(|e| parents.get(e.area as usize) == Some(&area)).expect("kein Eingang");
+            crate::teleport::to_target(&mut z, &orig, crate::teleport::Target { eid: e.eid, area: e.area, x: e.x, y: e.y }, false).unwrap();
+            walk(&mut z, 0, 90);
+            for _ in 0..600 {
+                walk(&mut z, 0x0400, 1);
+                if r8(&z, 0x7E0010) == 0x09 && r8(&z, 0x7E0011) == 0 && r8(&z, 0x7E001B) == 0 {
+                    break;
+                }
+            }
+            walk(&mut z, 0, 64);
+            println!("über Eingang {:02X}: Gebiet {:02X}, Modus {:02X}", e.eid, r8(&z, 0x7E040A), r8(&z, 0x7E0010));
+            if r8(&z, 0x7E040A) == area {
+                let zt: Vec<u16> = (0..4096).map(|i| z.bus.wram[0x2000 + i * 2] as u16 | (z.bus.wram[0x2001 + i * 2] as u16) << 8).collect();
+                let d = (0..4096).filter(|&i| zt[i] != fresh.m16[i]).count();
+                println!("Zelda 3 selbst geladen: {d} Zellen anders als frisch (Emulation)");
+                for i in (0..4096).filter(|&i| zt[i] != fresh.m16[i]).take(10) {
+                    println!("  Zelle {:2},{:2}: Zelda 3 {:04X}, frisch {:04X}", i % 64, i / 64, zt[i], fresh.m16[i]);
+                }
+            }
+        }
+    }
+
     /// Schrift der Anzeige (BG3-Zeichen 0x6800..0x6900) nach einem frischen Start mit dem Spielstand vergleichen
     #[test]
     #[ignore]

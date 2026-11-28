@@ -2526,10 +2526,12 @@ void Overworld_ParseMap32Definition(uint16 *dst, uint16 input) {  // 82f691
     map16_decode_3[5] = ov[5] >> 4;
     map16_decode_3[7] = ov[5] & 0xf;
   }
-  dst[0] = WORD(map16_decode_0[input & 7]);
-  dst[64] = WORD(map16_decode_2[input & 7]);
-  dst[1] = WORD(map16_decode_1[input & 7]);
-  dst[65] = WORD(map16_decode_3[input & 7]);
+  // pastlink: die Gebiete kommen aus den US-Daten von Zelda 3, gezeichnet wird mit der Map16-Tabelle der geladenen
+  // ROM (deutsch: ab 0xB13 verschoben) – Nummern umrechnen, sonst falsche Kacheln (z. B. +1 verschoben)
+  dst[0] = PlM16(WORD(map16_decode_0[input & 7]));
+  dst[64] = PlM16(WORD(map16_decode_2[input & 7]));
+  dst[1] = PlM16(WORD(map16_decode_1[input & 7]));
+  dst[65] = PlM16(WORD(map16_decode_3[input & 7]));
 }
 
 void OverworldLoad_LoadSubOverlayMap32() {  // 82f7cb
