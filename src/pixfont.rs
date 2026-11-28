@@ -115,6 +115,15 @@ pub fn smooth() -> bool {
     SMOOTH.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// wie `text`, aber mit fester Darstellung (`true` = HD-Schrift, `false` = Pixel) statt der Einstellung des Spiels
+pub fn text_as(p: &gfx::Painter, pos: Pos2, align: gfx::Align2, s: &str, px: f32, col: Color32, hd: bool) -> gfx::Rect {
+    let before = smooth();
+    set_smooth(hd);
+    let r = text(p, pos, align, s, px, col);
+    set_smooth(before);
+    r
+}
+
 /// Umlaut: voller Großbuchstabe, die Punkte werden darüber gesetzt (sonst sieht „Ü“ wie ein kleines „ü“ aus)
 fn base(c: char) -> (char, bool) {
     match c {

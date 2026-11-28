@@ -27,5 +27,6 @@ crate::export_mod!(c"Uhr", c"Die echte Uhrzeit in einem Feld (auf Wunsch mit Sek
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
     crate::setting!(c"seconds", c"Mit Sekunden|With seconds", setting::BOOL, 0, 0, 1),
 ]);

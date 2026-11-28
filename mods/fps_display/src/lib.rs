@@ -29,5 +29,6 @@ crate::export_mod!(c"FPS-Anzeige", c"Bilder pro Sekunde des Spiels (und auf Wuns
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
     crate::setting!(c"ui", c"Auch Bilder der Anzeige|Also display frames", setting::BOOL, 0, 0, 1),
 ]);

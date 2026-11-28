@@ -29,4 +29,5 @@ crate::export_mod!(c"Vorrats-Anzeige", c"Rubine, Bomben und Pfeile untereinander
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
 ]);

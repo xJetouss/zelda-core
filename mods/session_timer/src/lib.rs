@@ -31,4 +31,5 @@ crate::export_mod!(c"Sitzungszeit", c"Wie lange die App schon läuft (diese Sitz
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
 ]);

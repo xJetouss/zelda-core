@@ -34,6 +34,10 @@ pub enum Shape {
     Line(i32, i32, i32, i32, f32, u32),
     /// Rahmen (x, y, w, h, Breite, Farbe)
     Frame(i32, i32, i32, i32, f32, u32),
+    /// Rechteck mit runden Ecken (x, y, w, h, Radius, Farbe)
+    RectRound(i32, i32, i32, i32, f32, u32),
+    /// Rahmen mit runden Ecken (x, y, w, h, Breite, Radius, Farbe) – Spielpixel, auch Bruchteile
+    FrameRound(f32, f32, f32, f32, f32, f32, u32),
 }
 
 /// Fläche einer Mod-Anzeige für den HUD-Editor
@@ -450,6 +454,14 @@ impl Ctx<'_> {
     }
     pub fn line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, w: f32, rgba: u32) {
         self.out.shapes.push(Shape::Line(x0, y0, x1, y1, if w.is_finite() { w.clamp(0.1, 64.0) } else { 1.0 }, rgba));
+    }
+    pub fn rect_round(&mut self, x: i32, y: i32, w: i32, h: i32, radius: f32, rgba: u32) {
+        let r = if radius.is_finite() { radius.clamp(0.0, 64.0) } else { 0.0 };
+        self.out.shapes.push(Shape::RectRound(x, y, w, h, r, rgba));
+    }
+    pub fn frame_round(&mut self, x: f32, y: f32, w: f32, h: f32, width: f32, radius: f32, rgba: u32) {
+        let ok = |v: f32| if v.is_finite() { v } else { 0.0 };
+        self.out.shapes.push(Shape::FrameRound(ok(x), ok(y), ok(w), ok(h), ok(width).clamp(0.1, 64.0), ok(radius).clamp(0.0, 64.0), rgba));
     }
     pub fn frame_rect(&mut self, x: i32, y: i32, w: i32, h: i32, width: f32, rgba: u32) {
         self.out.shapes.push(Shape::Frame(x, y, w, h, if width.is_finite() { width.clamp(0.1, 64.0) } else { 1.0 }, rgba));
@@ -964,7 +976,6 @@ impl Mods {
             g.store.keys = keys.into_iter().map(|k| k.to_ascii_lowercase()).collect();
         }
         let p = p.with_clip_rect(r);
-        let hd = crate::pixfont::smooth();
         let fid = gfx::FontId::monospace((7.0 * ky).max(10.0));
         // Färbungen über das ganze Bild (z. B. Tag & Nacht) zuerst – sonst lägen sie über den Anzeigen anderer Mods
         let full = |s: &&Shape| matches!(s, Shape::Rect(_, _, w, h, _) if *w as usize >= view_w && *h as usize >= view_h);
@@ -983,17 +994,21 @@ impl Mods {
                     let rect = gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h));
                     p.image(t, rect, gfx::Rect::from_min_max(gfx::pos2(0.0, 0.0), gfx::pos2(1.0, 1.0)), col(*tint));
                 }
-                Shape::Rect(x, y, w, h, c) => {
-                    // HD: weiche, runde Ecken (kleine Flächen und Färbungen übers ganze Bild bleiben eckig)
-                    let rr = if hd && *w >= 8 && *h >= 8 && (*w as usize) < view_w { (2.5 * ky).min(*h as f32 * ky * 0.3) } else { 0.0 };
-                    p.rect_filled(gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h)), rr, col(*c))
-                }
+                Shape::Rect(x, y, w, h, c) => p.rect_filled(gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h)), 0.0, col(*c)),
+                Shape::RectRound(x, y, w, h, rr, c) => p.rect_filled(gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h)), rr * ky, col(*c)),
                 Shape::Line(x0, y0, x1, y1, w, c) => p.line_segment([at(*x0, *y0), at(*x1, *y1)], gfx::Stroke::new(w * ky, col(*c))),
+                // Rahmen: die Linie liegt ganz innen im Rechteck (Pixel-genau wie im Spiel)
                 Shape::Frame(x, y, w, h, bw, c) => {
-                    let rr = if hd && *w >= 8 && *h >= 8 { (2.5 * ky).min(*h as f32 * ky * 0.3) } else { 0.0 };
-                    // HD: dünne, saubere Linie statt Spielpixel-breit
-                    let lw = if hd { (bw * ky * 0.5).max(1.0) } else { bw * ky };
-                    p.rect_stroke(gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h)), rr, gfx::Stroke::new(lw, col(*c)))
+                    let lw = (bw * ky).max(1.0);
+                    let rr = gfx::Rect::from_two_pos(at(*x, *y), at(x + w, y + h)).shrink(lw * 0.5);
+                    p.rect_stroke(rr, 0.0, gfx::Stroke::new(lw, col(*c)))
+                }
+                Shape::FrameRound(x, y, w, h, bw, rad, c) => {
+                    let lw = (bw * ky).max(1.0);
+                    let a = gfx::pos2(r.left() + (x + ext as f32) * kx, r.top() + y * ky);
+                    let b = gfx::pos2(r.left() + (x + w + ext as f32) * kx, r.top() + (y + h) * ky);
+                    let rr = gfx::Rect::from_two_pos(a, b).shrink(lw * 0.5);
+                    p.rect_stroke(rr, (rad * ky - lw * 0.5).max(0.0), gfx::Stroke::new(lw, col(*c)))
                 }
                 Shape::TextEx(x, y, c, t, scale, flags) => {
                     use api::text as tf;
@@ -1006,7 +1021,10 @@ impl Mods {
                     };
                     let pos = at(*x, *y);
                     let dark = Color32::from_rgba_unmultiplied(8, 8, 16, ((*c & 0xFF) as u32 * 220 / 255) as u8);
-                    if flags & tf::PIXEL != 0 {
+                    if flags & tf::SMOOTH != 0 {
+                        // weiche HD-Schrift (Rand und Schatten zeichnet sie bei heller Farbe selbst)
+                        crate::pixfont::text_as(&p, pos, align, t, ky * scale, col(*c), true);
+                    } else if flags & tf::PIXEL != 0 {
                         // Pixelschrift des Spiels: 1 Schriftpixel = `scale` Spielpixel
                         let gp = ky * scale;
                         let mut offs: Vec<gfx::Vec2> = Vec::new();
@@ -1019,9 +1037,9 @@ impl Mods {
                             offs.push(gfx::vec2(gp, gp));
                         }
                         for o in offs {
-                            crate::pixfont::text(&p, pos + o, align, t, gp, dark);
+                            crate::pixfont::text_as(&p, pos + o, align, t, gp, dark, false);
                         }
-                        crate::pixfont::text(&p, pos, align, t, gp, col(*c));
+                        crate::pixfont::text_as(&p, pos, align, t, gp, col(*c), false);
                     } else {
                         let f = gfx::FontId::monospace((7.0 * ky * scale).max(6.0));
                         if flags & (tf::OUTLINE | tf::SHADOW) != 0 {
@@ -1206,6 +1224,12 @@ mod dll {
             cx(ctx).hud_box(&k, &s, x, y, w, h)
         }
     }
+    extern "C" fn draw_rect_round(ctx: *mut c_void, x: i32, y: i32, w: i32, h: i32, r: f32, c: u32) {
+        cx(ctx).rect_round(x, y, w, h, r, c)
+    }
+    extern "C" fn draw_frame_round(ctx: *mut c_void, x: f32, y: f32, w: f32, h: f32, width: f32, r: f32, c: u32) {
+        cx(ctx).frame_round(x, y, w, h, width, r, c)
+    }
     extern "C" fn key_down(ctx: *mut c_void, name: *const std::ffi::c_char) -> u32 {
         key_of(name).is_some_and(|n| cx(ctx).key_down(&n)) as u32
     }
@@ -1255,6 +1279,8 @@ mod dll {
             mouse,
             key_down,
             hud_box,
+            draw_rect_round,
+            draw_frame_round,
         }
     }
 
@@ -1575,6 +1601,24 @@ mod tests {
                 crate::devtest::bmp(&format!("{out}/hud_style{style}.bmp"), g.w, g.h, &c);
             }
             assert!(m.boxes().len() >= 9);
+            // Darstellung: Pixel = eckig + Pixelschrift, HD = runde Felder + weiche Schrift
+            for (look, name) in [(1, "Pixel"), (2, "HD")] {
+                let mut v: HashMap<String, HashMap<String, i32>> = HashMap::new();
+                for id in &hud {
+                    v.entry(id.clone()).or_default().insert("look".into(), look);
+                }
+                m.set_values(&v);
+                run(&mut m, &mut g, &hud, 2, 0);
+                let round = m.shown.iter().filter(|s| matches!(s, Shape::RectRound(..) | Shape::FrameRound(..))).count();
+                let smooth = m.shown.iter().filter(|s| matches!(s, Shape::TextEx(.., f) if f & api::text::SMOOTH != 0)).count();
+                let pixel = m.shown.iter().filter(|s| matches!(s, Shape::TextEx(.., f) if f & api::text::PIXEL != 0)).count();
+                println!("Darstellung {name}: runde Formen {round}, HD-Text {smooth}, Pixeltext {pixel}");
+                if look == 1 {
+                    assert!(round == 0 && smooth == 0 && pixel > 0);
+                } else {
+                    assert!(round > 0 && smooth > 0 && pixel == 0);
+                }
+            }
         }
         m.set_values(&vals);
         // Entladen und wieder laden (Update ohne Neustart)

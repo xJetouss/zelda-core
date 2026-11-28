@@ -20,7 +20,7 @@ und dürfen dort fast alles:
 
 ## Aufbau
 
-- `src/api.rs`: die Schnittstelle (nicht ändern; dieselbe Datei steckt in Zelda Core, Version 8).
+- `src/api.rs`: die Schnittstelle (nicht ändern; dieselbe Datei steckt in Zelda Core, Version 9).
 - `src/lib.rs`: deine Mod. Sie exportiert `pastlink_mod()` und liefert eine `ModInfo` mit Name,
   Beschreibung, `pre_frame` / `post_frame` und optional Hook-Adressen + `on_hook`.
 
@@ -187,3 +187,13 @@ zeichnet ihre Anzeige mit der linken oberen Ecke an `setting_pos("pos")`. `hud_e
 
 **Auswahl-Einstellung** (`setting::CHOICE`): Möglichkeiten in der Beschriftung nach `#`, mit `;` getrennt, z. B.
 `c"Stil|Style#Spielmenü|Game menu;Schlicht|Plain;Hell|Light"` – der Wert ist die Nummer der gewählten Möglichkeit.
+
+### Ab Version 9: das Aussehen bestimmt die Mod
+
+Die App rundet und glättet nichts selbst. Die Mod wählt:
+
+| Funktion | Bedeutung |
+|---|---|
+| `rect_round(x, y, w, h, radius, farbe)` / `frame_round(x, y, w, h, breite, radius, farbe)` | Felder und Rahmen mit runden Ecken (Spielpixel, auch Bruchteile) |
+| `text::SMOOTH` | weiche HD-Schrift (statt `text::PIXEL`) |
+| `hd()` | läuft das Spiel gerade im HD-Modus? (z. B. für eine Einstellung „wie das Spiel“) |

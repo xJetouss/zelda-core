@@ -1,6 +1,6 @@
 [package]
 name = "step_counter"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Wie weit Link gelaufen ist (in Kacheln), seit die Mod an ist; im HUD-Editor verschieb- und skalierbar."
 

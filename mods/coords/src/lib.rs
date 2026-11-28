@@ -32,4 +32,5 @@ crate::export_mod!(c"Koordinaten", c"Links Position in der Welt (X/Y) in einem F
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
 ]);

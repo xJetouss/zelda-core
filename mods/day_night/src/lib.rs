@@ -48,6 +48,8 @@ extern "C" fn post(api: *const Api) {
 }
 
 crate::export_mod!(c"Tag & Nacht", c"Auf der Oberwelt wird es Abend und Nacht, dann wieder Tag (Tageslänge einstellbar).", pre: None, post: Some(post), games: api::GAMES_ALTTP | api::GAMES_MINISH, icon: Some(include_bytes!("../icon.png")), settings: &[
+    crate::hud_settings!(style),
+    crate::hud_settings!(look),
     crate::setting!(c"minutes", c"Länge eines Tages (Minuten)|Length of a day (minutes)", setting::INT, 6, 1, 60),
     crate::setting!(c"clock", c"Uhr zeigen|Show clock", setting::BOOL, 1, 0, 1),
     crate::setting!(c"clock_pos", c"Position der Uhr|Clock position", setting::POS, setting::UNSET, 0, 0),

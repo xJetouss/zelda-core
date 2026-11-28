@@ -1,6 +1,6 @@
 [package]
 name = "supply_display"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Rubine, Bomben und Pfeile untereinander in einem Feld; im HUD-Editor verschieb- und skalierbar."
 

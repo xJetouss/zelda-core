@@ -1,4 +1,4 @@
-//! Zelda Core Mod-Schnittstelle (C-ABI, Version 8). Mods laufen in A Link to the Past im Recompiled-Modus (RC)
+//! Zelda Core Mod-Schnittstelle (C-ABI, Version 9). Mods laufen in A Link to the Past im Recompiled-Modus (RC)
 //! und – ab Version 4 – in The Minish Cap (PC-Fassung, `tmc_core.dll`).
 //!
 //! Diese Datei ist in der App und in jeder Mod dieselbe. Nicht ändern: Die App prüft `PASTLINK_MOD_ABI`.
@@ -43,13 +43,17 @@
 //! (`setting::INT`, leer = keine). Im HUD-Editor („Mods“ → „Anzeigen verschieben“) zieht der Spieler die Anzeige mit
 //! der Maus an ihren Platz, ändert an der Ecke unten rechts die Größe, öffnet mit dem Stift die Einstellungen und
 //! schaltet sie mit dem X aus. Die Mod zeichnet ihre Anzeige mit der linken oberen Ecke an `setting_pos(key)`.
+//!
+//! **Aussehen bestimmt die Mod (ab Version 9):** Die App rundet und glättet nichts selbst. Runde Felder und Rahmen
+//! zeichnet eine Mod mit `rect_round` / `frame_round`, die weiche HD-Schrift mit `text::SMOOTH` (sonst Pixelschrift mit
+//! `text::PIXEL`). Ob das Spiel gerade im HD-Modus läuft, sagt `app_get(app::HD)` – die Mod entscheidet selbst.
 
 #![allow(dead_code)]
 
 use std::ffi::{c_char, c_void};
 
 /// Versionsnummer der Schnittstelle
-pub const PASTLINK_MOD_ABI: u32 = 8;
+pub const PASTLINK_MOD_ABI: u32 = 9;
 
 /// Schalter für `text_ex`
 pub mod text {
@@ -62,6 +66,8 @@ pub mod text {
     /// waagerecht mittig bzw. rechtsbündig zu `x`
     pub const CENTER: u32 = 8;
     pub const RIGHT: u32 = 16;
+    /// weiche HD-Schrift (statt Pixelschrift), gleiche Größe und Lage wie `PIXEL`
+    pub const SMOOTH: u32 = 32;
 }
 
 /// `Api::game`: A Link to the Past
@@ -134,6 +140,8 @@ pub mod app {
     pub const LOCAL_TIME: &str = "local_time";
     /// HUD-Editor gerade offen (0/1) – Anzeigen sollten dann immer sichtbar sein
     pub const HUD_EDIT: &str = "hud_edit";
+    /// Spielbild im HD-Modus (1) oder in Pixeln (0)
+    pub const HD: &str = "hd";
     /// Tode des Spielstands auf 0
     pub const RESET_DEATHS: &str = "reset_deaths";
 }
@@ -335,6 +343,12 @@ pub struct Api {
     // ---- ab Version 8
     /// Fläche der eigenen Anzeige für den HUD-Editor (jedes Bild melden, in dem sie gezeichnet wird)
     pub hud_box: extern "C" fn(ctx: *mut c_void, key: *const c_char, scale_key: *const c_char, x: i32, y: i32, w: i32, h: i32),
+
+    // ---- ab Version 9
+    /// Rechteck mit runden Ecken (Radius in Spielpixeln)
+    pub draw_rect_round: extern "C" fn(ctx: *mut c_void, x: i32, y: i32, w: i32, h: i32, radius: f32, rgba: u32),
+    /// Rahmen mit runden Ecken (Breite und Radius in Spielpixeln, auch Bruchteile)
+    pub draw_frame_round: extern "C" fn(ctx: *mut c_void, x: f32, y: f32, w: f32, h: f32, width: f32, radius: f32, rgba: u32),
 }
 
 /// Beschreibung einer Mod (statisch, lebt so lange wie die DLL)
@@ -452,6 +466,24 @@ impl Game<'_> {
             let (k, s) = (cstr(key), cstr(scale_key));
             (self.0.hud_box)(self.0.ctx, k.as_ptr() as *const c_char, s.as_ptr() as *const c_char, x, y, w, h)
         }
+    }
+    /// Rechteck mit runden Ecken; ältere App: eckig
+    pub fn rect_round(&self, x: i32, y: i32, w: i32, h: i32, radius: f32, rgba: u32) {
+        if self.0.abi < 9 {
+            return self.rect(x, y, w, h, rgba);
+        }
+        (self.0.draw_rect_round)(self.0.ctx, x, y, w, h, radius, rgba)
+    }
+    /// Rahmen mit runden Ecken (Lage, Breite, Radius in Spielpixeln); ältere App: eckig
+    pub fn frame_round(&self, x: f32, y: f32, w: f32, h: f32, width: f32, radius: f32, rgba: u32) {
+        if self.0.abi < 9 {
+            return self.frame_rect(x as i32, y as i32, w as i32, h as i32, width, rgba);
+        }
+        (self.0.draw_frame_round)(self.0.ctx, x, y, w, h, width, radius, rgba)
+    }
+    /// Spiel im HD-Modus?
+    pub fn hd(&self) -> bool {
+        self.app_get(app::HD) == 1
     }
     /// HUD-Editor offen?
     pub fn hud_edit(&self) -> bool {

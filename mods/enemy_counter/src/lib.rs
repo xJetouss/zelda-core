@@ -25,4 +25,5 @@ crate::export_mod!(c"Gegner besiegt", c"The Minish Cap: wie viele Gegner im Spie
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
 ]);

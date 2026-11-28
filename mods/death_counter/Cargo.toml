@@ -1,6 +1,6 @@
 [package]
 name = "death_counter"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Wie oft Link in diesem Spielstand gestorben ist; im HUD-Editor verschieb- und skalierbar."
 

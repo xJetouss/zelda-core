@@ -35,9 +35,9 @@ extern "C" fn post(api: *const Api) {
         let cx = x + pad_px + (col * (c + gap) as f32) as i32;
         let cy = y + pad_px + row * (c + gap);
         let on = pad & bit != 0;
-        g.rect(cx, cy, c, c, if on { 0xF8D040FF } else { 0x18284880 });
-        g.frame_rect(cx, cy, c, c, k.max(1.0) * 0.6, if on { 0xFFFFFFFF } else { 0x8090B0C0 });
-        g.text_ex(cx + c / 2, cy + (c - (7.0 * k) as i32) / 2, label, if on { 0x101018FF } else { 0xE0E8F8FF }, k, text::PIXEL | text::CENTER);
+        hud_fill(&g, cx, cy, c, c, k * 0.6, if on { 0xF8D040FF } else { 0x18284880 });
+        hud_frame(&g, cx, cy, c, c, k * 0.6, 0.0, if on { 0xFFFFFFFF } else { 0x8090B0C0 });
+        g.text_ex(cx + c / 2, cy + (c - (7.0 * k) as i32) / 2, label, if on { 0x101018FF } else { 0xE0E8F8FF }, k, hud_font(&g) | text::CENTER);
     };
     cell(1.0, 0, "▲", 0x0800);
     cell(0.0, 1, "◀", 0x0200);
@@ -56,4 +56,5 @@ crate::export_mod!(c"Tasten-Anzeige", c"Zeigt, welche Tasten gerade gedrückt si
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
 ]);

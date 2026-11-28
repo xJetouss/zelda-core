@@ -1,6 +1,6 @@
 [package]
 name = "enemy_counter"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "The Minish Cap: wie viele Gegner im Spielstand besiegt wurden (zählt das Spiel selbst); im HUD-Editor verschieb- und skalierbar."
 

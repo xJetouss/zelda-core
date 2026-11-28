@@ -3840,6 +3840,7 @@ impl App {
         v.insert(k::UI_FPS_X100.to_string(), (self.fps * 100.0).round() as i64);
         v.insert(k::GAME_FPS_X100.to_string(), (self.game_fps * 100.0).round() as i64);
         v.insert(k::HUD_EDIT.to_string(), self.hud_edit as i64);
+        v.insert(k::HD.to_string(), self.s.filter.is_hd() as i64);
         {
             let mut t: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
             unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };

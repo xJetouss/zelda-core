@@ -1189,18 +1189,8 @@ impl App {
                 }
             }
         }
-        // Mitte: Logo und ein schmaler Knopf „Mod-Menü“
+        // Mitte: ein schmaler Knopf „Mod-Menü“
         let c = r.center();
-        let lp = (gp * 1.5).max(1.5);
-        // eigenes Zeichen: goldene Raute mit „Z“, daneben der Name
-        let em = 7.0 * lp;
-        let ec = c - gfx::vec2(crate::pixfont::width("ZELDA CORE", lp) * 0.5 + em * 0.2, 18.0 * gp);
-        let pts = [ec + gfx::vec2(0.0, -em), ec + gfx::vec2(em, 0.0), ec + gfx::vec2(0.0, em), ec + gfx::vec2(-em, 0.0)];
-        for k in 0..4 {
-            p.line_segment([pts[k], pts[(k + 1) % 4]], Stroke::new(lp * 0.9, gold));
-        }
-        crate::pixfont::text(p, ec, gfx::Align2::CENTER_CENTER, "Z", lp, Color32::WHITE);
-        crate::pixfont::text(p, ec + gfx::vec2(em * 1.5, 0.0), gfx::Align2::LEFT_CENTER, "ZELDA CORE", lp, Color32::WHITE);
         let label = tr(en, "MOD-MENÜ", "MOD MENU");
         let bp = (gp * 0.75).max(1.0);
         let bw = crate::pixfont::width(label, bp) + 20.0 * bp;

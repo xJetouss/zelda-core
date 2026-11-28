@@ -42,4 +42,5 @@ crate::export_mod!(c"Schrittzähler", c"Wie weit Link gelaufen ist (in Kacheln),
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
 ]);

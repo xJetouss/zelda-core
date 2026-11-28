@@ -1,6 +1,6 @@
 [package]
 name = "rupee_rate"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Wie viele Rubine du in den letzten Minuten pro Minute gesammelt hast; im HUD-Editor verschieb- und skalierbar."
 

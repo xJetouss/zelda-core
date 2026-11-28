@@ -53,5 +53,6 @@ crate::export_mod!(c"Rubine pro Minute", c"Wie viele Rubine du in den letzten Mi
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
     crate::setting!(c"minutes", c"Zeitraum (Minuten)|Period (minutes)", setting::INT, 3, 1, 30),
 ]);

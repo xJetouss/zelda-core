@@ -30,4 +30,5 @@ crate::export_mod!(c"Lebensanzeige", c"Leben als Zahl (Herzen von Herzen), bei w
     crate::hud_settings!(),
     crate::hud_settings!(scale),
     crate::hud_settings!(style),
+    crate::hud_settings!(look),
 ]);

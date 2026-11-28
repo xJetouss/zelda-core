@@ -136,6 +136,40 @@ pub fn hud_style(g: &Game) -> i32 {
     g.setting_int("style", 0).clamp(0, 3)
 }
 
+/// Darstellung der Anzeige (Einstellung „look“): 0 wie das Spiel, 1 Pixel, 2 HD – `true` = HD
+pub fn hud_hd(g: &Game) -> bool {
+    match g.setting_int("look", 0) {
+        1 => false,
+        2 => true,
+        _ => g.hd(),
+    }
+}
+
+/// Schrift passend zur Darstellung: Pixelschrift oder weiche HD-Schrift
+pub fn hud_font(g: &Game) -> u32 {
+    if hud_hd(g) { text::SMOOTH } else { text::PIXEL }
+}
+
+/// Feld (gefüllt) passend zur Darstellung: Pixel eckig, HD mit runden Ecken
+pub fn hud_fill(g: &Game, x: i32, y: i32, w: i32, h: i32, k: f32, rgba: u32) {
+    if hud_hd(g) {
+        g.rect_round(x, y, w, h, 3.0 * k, rgba)
+    } else {
+        g.rect(x, y, w, h, rgba)
+    }
+}
+
+/// Rahmen passend zur Darstellung: Pixel = volle Spielpixel, HD = feine Linie mit runden Ecken
+pub fn hud_frame(g: &Game, x: i32, y: i32, w: i32, h: i32, k: f32, inset: f32, rgba: u32) {
+    if hud_hd(g) {
+        let (x, y, w, h) = (x as f32 + inset, y as f32 + inset, w as f32 - 2.0 * inset, h as f32 - 2.0 * inset);
+        g.frame_round(x, y, w, h, 0.5 * k.max(1.0), (3.0 * k - inset).max(0.5), rgba)
+    } else {
+        let i = inset.round() as i32;
+        g.frame_rect(x + i, y + i, w - 2 * i, h - 2 * i, if inset > 0.0 { (k * 0.6).max(0.6) } else { k.max(1.0) }, rgba)
+    }
+}
+
 /// Textfarbe passend zum Stil: auf hellem Feld dunkel (Weiß wird fast schwarz, Farben werden kräftig dunkel)
 pub fn hud_col(g: &Game, c: u32) -> u32 {
     if hud_style(g) != 2 {
@@ -149,20 +183,19 @@ pub fn hud_col(g: &Game, c: u32) -> u32 {
 }
 
 /// Feld der Anzeige im gewählten Stil: Spielmenü (dunkelblau, weiß/gold), Schlicht (dunkel durchscheinend), Hell
-/// (hell mit dunklem Rand) oder nur Text (kein Feld)
+/// (hell mit dunklem Rand) oder nur Text (kein Feld) – eckig in Pixeln, rund in HD
 pub fn hud_panel(g: &Game, x: i32, y: i32, w: i32, h: i32, k: f32) {
     match hud_style(g) {
-        1 => g.rect(x, y, w, h, 0x000000A8),
+        1 => hud_fill(g, x, y, w, h, k, 0x000000A8),
         2 => {
-            g.rect(x, y, w, h, 0xF0F0E8E8);
-            g.frame_rect(x, y, w, h, k.max(1.0) * 0.6, 0x283048FF);
+            hud_fill(g, x, y, w, h, k, 0xF0F0E8E8);
+            hud_frame(g, x, y, w, h, k, 0.0, 0x283048FF);
         }
         3 => {}
         _ => {
-            g.rect(x, y, w, h, 0x081028E0);
-            g.frame_rect(x, y, w, h, k.max(1.0), HUD_WHITE);
-            let i = (2.0 * k).round().max(2.0) as i32;
-            g.frame_rect(x + i, y + i, w - 2 * i, h - 2 * i, (k * 0.6).max(0.6), 0xF8D040B0);
+            hud_fill(g, x, y, w, h, k, 0x081028E0);
+            hud_frame(g, x, y, w, h, k, 0.0, HUD_WHITE);
+            hud_frame(g, x, y, w, h, k, (2.0 * k).round().max(2.0), 0xF8D040B0);
         }
     }
 }
@@ -186,7 +219,7 @@ pub fn hud_lines(g: &Game, pos_key: &str, scale_key: &str, def: (i32, i32), line
             _ if *s > 1.0 => text::OUTLINE,
             _ => text::SHADOW,
         };
-        g.text_ex(x + w / 2, yy, t, hud_col(g, *c), s * k, text::PIXEL | edge | text::CENTER);
+        g.text_ex(x + w / 2, yy, t, hud_col(g, *c), s * k, hud_font(g) | edge | text::CENTER);
         yy += lh;
     }
     g.hud_box(pos_key, scale_key, x, y, w, h);
@@ -209,6 +242,9 @@ macro_rules! hud_settings {
     };
     (scale) => {
         crate::setting!(c"scale", c"Größe (Prozent)|Size (percent)", setting::INT, 100, 50, 400)
+    };
+    (look) => {
+        crate::setting!(c"look", c"Darstellung|Look#Wie das Spiel|Like the game;Pixel|Pixel;HD|HD", setting::CHOICE, 0, 0, 2)
     };
     (style) => {
         crate::setting!(c"style", c"Stil|Style#Spielmenü|Game menu;Schlicht|Plain;Hell|Light;Nur Text|Text only", setting::CHOICE, 0, 0, 3)
