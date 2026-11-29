@@ -129,13 +129,14 @@ pub struct MapUi {
     pins: Vec<(Space, f32, f32, u8)>,
     visited: std::collections::BTreeSet<(u8, u8)>,
     pins_dirty: bool,
-    /// besuchte Gebiete des laufenden Spielstands (je Gebiet ein Bit, im Spielstand gespeichert); None = noch nicht
-    /// gelesen
     /// Kennung des laufenden Spielstands (im Spielstand gespeichert) und besuchte Räume je Spielstand; `visited` ist
     /// die Liste des laufenden Spielstands. `legacy` = Räume aus Fassungen vor den Spielstand-Kennungen
     save_id: Option<u32>,
     by_save: HashMap<u32, std::collections::BTreeSet<(u8, u8)>>,
     legacy: std::collections::BTreeSet<(u8, u8)>,
+    /// Reisepunkte der Oberwelt je Spielstand: Stelle im Raum (relativ zum Raum), an der Link dort wirklich war – nicht
+    /// die Raummitte (die kann in einem Teil liegen, den man erst mit Items erreicht)
+    spots: HashMap<u32, HashMap<(u8, u8), (i32, i32)>>,
     /// Markierung wird gesetzt: Raum, Position, gewähltes Symbol
     pin_pick: Option<(Space, f32, f32, u8)>,
     /// Auswahl unter dem Fadenkreuz
@@ -225,6 +226,7 @@ impl Default for MapUi {
             save_id: None,
             by_save: HashMap::new(),
             legacy: Default::default(),
+            spots: HashMap::new(),
             pin_pick: None,
             sel: None,
             travel: None,
@@ -335,10 +337,11 @@ impl App {
                     }
                 }
             }
-            let (pins, legacy, by_save, custom) = load_pins_all(&g.path);
+            let (pins, legacy, by_save, spots, custom) = load_pins_all(&g.path);
             m.pins = pins;
             m.legacy = legacy;
             m.by_save = by_save;
+            m.spots = spots;
             m.save_id = None;
             m.visited.clear();
             if let Some(c) = custom {
@@ -405,6 +408,15 @@ impl App {
                         m.by_save.entry(id).or_default().insert(k);
                         m.pins_dirty = true;
                     }
+                    // Reisepunkt: wo Link eine Sekunde nach dem Betreten steht (schon im Raum, nicht am Rand)
+                    let tick = self.gba.play_frames;
+                    if m.cap_room == (v[0], v[1]) && tick >= m.cap_since + 60 && m.travel.is_none() {
+                        let sp = m.spots.entry(id).or_default();
+                        if let std::collections::hash_map::Entry::Vacant(e) = sp.entry(k) {
+                            e.insert((v[9] - v[3], v[10] - v[4]));
+                            m.pins_dirty = true;
+                        }
+                    }
                 }
             }
         }
@@ -424,7 +436,7 @@ impl App {
         }
         if m.pins_dirty {
             m.pins_dirty = false;
-            save_pins(&g.path, &m.pins, &m.legacy, &m.by_save, m.custom);
+            save_pins(&g.path, &m.pins, &m.legacy, &m.by_save, &m.spots, m.custom);
         }
         // gesehene Gebiete eintragen: Bild ohne Figuren an seiner Weltposition (nur im Raum, nur im Spiel)
         let tick = self.gba.play_frames;
@@ -1157,10 +1169,12 @@ impl App {
                 }
             }
             for (&(a, rm), (rr, s)) in &m.rects {
-                let on = tp_on(&m.visited, a, rm);
-                // Räume der Oberwelt (die Gebiete selbst; Häuser haben ihre Tür)
+                // Räume der Oberwelt (die Gebiete selbst; Häuser haben ihre Tür): an der Stelle, an der Link dort war
+                let spot = spot_of(&m.spots, m.save_id, a, rm);
+                let on = tp_on(&m.visited, a, rm) && spot.is_some();
                 if *s == sp && sp == 0 && rr[2] >= 200 && (on || all_tp) {
-                    marks.push((to_screen(rr[0] as f32 + rr[2] as f32 * 0.5, rr[1] as f32 + rr[3] as f32 * 0.5), Sel::Travel(a, rm), Icon::Door, if on { DOOR } else { GREYC }, false));
+                    let (x, y) = spot.unwrap_or((rr[2] / 2, rr[3] / 2));
+                    marks.push((to_screen((rr[0] + x) as f32, (rr[1] + y) as f32), Sel::Travel(a, rm), Icon::Door, if on { DOOR } else { GREYC }, false));
                 }
             }
         }
@@ -1225,7 +1239,7 @@ impl App {
             }),
             Some(Sel::Travel(a, r)) => Some((
                 format!("{} {}", tr(en, "SCHNELLREISE:", "FAST TRAVEL:"), m.area_names.get(&a).cloned().unwrap_or_default()),
-                if tp_on(&m.visited, a, r) { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
+                if tp_on(&m.visited, a, r) && spot_of(&m.spots, m.save_id, a, r).is_some() { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
             )),
             Some(Sel::Door(i)) => d.doors.get(i).map(|dr| {
                 (
@@ -1569,26 +1583,35 @@ impl App {
 
 /// eigene Markierungen und besuchte Räume laden (`<rom>.tmcpins`: „p Raum x y Symbol“, „v Gebiet Raum“)
 fn load_pins(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::collections::BTreeSet<(u8, u8)>) {
-    let (p, v, _, _) = load_pins_all(rom);
+    let (p, v, _, _, _) = load_pins_all(rom);
     (p, v)
 }
 
 
 /// Markierungen, alte besuchte Räume (ohne Spielstand-Kennung), besuchte Räume je Spielstand, eigene Auswahl
 #[allow(clippy::type_complexity)]
-fn load_pins_all(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::collections::BTreeSet<(u8, u8)>, HashMap<u32, std::collections::BTreeSet<(u8, u8)>>, Option<u16>) {
+fn load_pins_all(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::collections::BTreeSet<(u8, u8)>, HashMap<u32, std::collections::BTreeSet<(u8, u8)>>, HashMap<u32, HashMap<(u8, u8), (i32, i32)>>, Option<u16>) {
     let text = std::fs::read_to_string(rom.with_extension("tmcpins")).unwrap_or_default();
     let custom = text.lines().find_map(|l| l.strip_prefix("c ").and_then(|v| v.trim().parse().ok()));
     let mut by_save: HashMap<u32, std::collections::BTreeSet<(u8, u8)>> = HashMap::new();
+    let mut spots: HashMap<u32, HashMap<(u8, u8), (i32, i32)>> = HashMap::new();
     for l in text.lines() {
-        if let ["w", id, a, r] = l.split_whitespace().collect::<Vec<_>>().as_slice() {
-            if let (Ok(id), Ok(a), Ok(r)) = (u32::from_str_radix(id, 16), a.parse(), r.parse()) {
-                by_save.entry(id).or_default().insert((a, r));
+        match l.split_whitespace().collect::<Vec<_>>().as_slice() {
+            ["w", id, a, r] => {
+                if let (Ok(id), Ok(a), Ok(r)) = (u32::from_str_radix(id, 16), a.parse(), r.parse()) {
+                    by_save.entry(id).or_default().insert((a, r));
+                }
             }
+            ["s", id, a, r, x, y] => {
+                if let (Ok(id), Ok(a), Ok(r), Ok(x), Ok(y)) = (u32::from_str_radix(id, 16), a.parse(), r.parse(), x.parse(), y.parse()) {
+                    spots.entry(id).or_default().insert((a, r), (x, y));
+                }
+            }
+            _ => {}
         }
     }
     let (p, v) = load_pins_only(rom);
-    (p, v, by_save, custom)
+    (p, v, by_save, spots, custom)
 }
 
 fn load_pins_only(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::collections::BTreeSet<(u8, u8)>) {
@@ -1614,7 +1637,8 @@ fn load_pins_only(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::co
     (pins, vis)
 }
 
-fn save_pins(rom: &std::path::Path, pins: &[(Space, f32, f32, u8)], vis: &std::collections::BTreeSet<(u8, u8)>, by_save: &HashMap<u32, std::collections::BTreeSet<(u8, u8)>>, custom: u16) {
+#[allow(clippy::type_complexity)]
+fn save_pins(rom: &std::path::Path, pins: &[(Space, f32, f32, u8)], vis: &std::collections::BTreeSet<(u8, u8)>, by_save: &HashMap<u32, std::collections::BTreeSet<(u8, u8)>>, spots: &HashMap<u32, HashMap<(u8, u8), (i32, i32)>>, custom: u16) {
     let mut t = format!("c {custom}\n");
     for (sp, x, y, sym) in pins {
         t += &format!("p {sp} {x:.0} {y:.0} {sym}\n");
@@ -1629,6 +1653,15 @@ fn save_pins(rom: &std::path::Path, pins: &[(Space, f32, f32, u8)], vis: &std::c
             t += &format!("w {id:08X} {a} {r}\n");
         }
     }
+    let mut ids: Vec<&u32> = spots.keys().collect();
+    ids.sort();
+    for id in ids {
+        let mut rs: Vec<_> = spots[id].iter().collect();
+        rs.sort();
+        for ((a, r), (x, y)) in rs {
+            t += &format!("s {id:08X} {a} {r} {x} {y}\n");
+        }
+    }
     let _ = std::fs::write(rom.with_extension("tmcpins"), t);
 }
 
@@ -1638,13 +1671,13 @@ impl App {
         let sp = self.gba_map_space();
         let m = &mut self.gba.map;
         match m.sel {
-            Some(Sel::Travel(a, r)) if !m.tp_on(a, r) => {
+            Some(Sel::Travel(a, r)) if !m.tp_on(a, r) || m.spot(a, r).is_none() => {
                 let t = self.t("Dort warst du noch nicht", "You haven't been there yet").to_string();
                 self.msg(t);
             }
             Some(Sel::Travel(a, r)) => {
-                if let Some((rr, _)) = m.rects.get(&(a, r)) {
-                    m.travel = Some((a, r, rr[2] / 2, rr[3] / 2, 0, 0));
+                if let Some((x, y)) = m.spot(a, r) {
+                    m.travel = Some((a, r, x, y, 0, 0));
                     m.open = false;
                     if let Some(d) = m.data.as_mut() {
                         d.save();
@@ -1699,6 +1732,11 @@ impl App {
     }
 }
 
+/// Stelle eines Reisepunkts im laufenden Spielstand
+fn spot_of(spots: &HashMap<u32, HashMap<(u8, u8), (i32, i32)>>, id: Option<u32>, area: u8, room: u8) -> Option<(i32, i32)> {
+    id.and_then(|id| spots.get(&id)).and_then(|s| s.get(&(area, room)).copied())
+}
+
 /// Reisepunkt aktiv: Raum im laufenden Spielstand schon besucht
 fn tp_on(visited: &std::collections::BTreeSet<(u8, u8)>, area: u8, room: u8) -> bool {
     visited.contains(&(area, room))
@@ -1715,6 +1753,11 @@ impl MapUi {
         tp_on(&self.visited, area, room)
     }
 
+    /// Reisepunkt eines Oberwelt-Raums im laufenden Spielstand (Stelle im Raum, an der Link war)
+    pub fn spot(&self, area: u8, room: u8) -> Option<(i32, i32)> {
+        spot_of(&self.spots, self.save_id, area, room)
+    }
+
     /// 100-%-Cheat: alle Reisepunkte freischalten (jeder Raum und jedes Ziel einer Tür gilt als besucht)
     pub fn visit_all(&mut self) {
         let mut keys: Vec<(u8, u8)> = self.rects.keys().copied().collect();
@@ -1724,6 +1767,11 @@ impl MapUi {
         self.visited.extend(keys.iter().copied());
         if let Some(id) = self.save_id {
             self.by_save.entry(id).or_default().extend(keys);
+            // Cheat: Räume ohne eigene Stelle bekommen ihre Mitte
+            let sp = self.spots.entry(id).or_default();
+            for (&k, (rr, _)) in &self.rects {
+                sp.entry(k).or_insert((rr[2] / 2, rr[3] / 2));
+            }
         }
         self.pins_dirty = true;
     }
