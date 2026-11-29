@@ -109,6 +109,11 @@ pub struct MapUi {
     gen: Option<MapGen>,
     /// Werte für die Quest-Seite, gewählte Quest
     progress: Vec<i32>,
+    /// Spielfortschritt des Spiels (`gSave.global_progress`): unter 2 = Vorspann mit dem Picori-Fest
+    story: u8,
+    /// Raum, in dem Link zuletzt war, und seit wann (Spielbilder) – erst danach aufnehmen (Einblenden ist vorbei)
+    cap_room: (i32, i32),
+    cap_since: u64,
     quest_sel: usize,
     /// Gebietsnamen aus Picori
     area_names: HashMap<u8, String>,
@@ -126,9 +131,11 @@ pub struct MapUi {
     pins_dirty: bool,
     /// besuchte Gebiete des laufenden Spielstands (je Gebiet ein Bit, im Spielstand gespeichert); None = noch nicht
     /// gelesen
-    save_areas: Option<[u8; SAVE_AREA_BYTES]>,
-    /// 100-%-Cheat: alle Gebiete im Spielstand als besucht eintragen
-    visit_all_pending: bool,
+    /// Kennung des laufenden Spielstands (im Spielstand gespeichert) und besuchte Räume je Spielstand; `visited` ist
+    /// die Liste des laufenden Spielstands. `legacy` = Räume aus Fassungen vor den Spielstand-Kennungen
+    save_id: Option<u32>,
+    by_save: HashMap<u32, std::collections::BTreeSet<(u8, u8)>>,
+    legacy: std::collections::BTreeSet<(u8, u8)>,
     /// Markierung wird gesetzt: Raum, Position, gewähltes Symbol
     pin_pick: Option<(Space, f32, f32, u8)>,
     /// Auswahl unter dem Fadenkreuz
@@ -202,6 +209,9 @@ impl Default for MapUi {
             dev_ui: 0,
             gen: None,
             progress: Vec::new(),
+            story: 0,
+            cap_room: (-1, -1),
+            cap_since: 0,
             quest_sel: 0,
             area_names: HashMap::new(),
             cur: gfx::Vec2::ZERO,
@@ -212,8 +222,9 @@ impl Default for MapUi {
             pins: Vec::new(),
             visited: Default::default(),
             pins_dirty: false,
-            save_areas: None,
-            visit_all_pending: false,
+            save_id: None,
+            by_save: HashMap::new(),
+            legacy: Default::default(),
             pin_pick: None,
             sel: None,
             travel: None,
@@ -324,9 +335,12 @@ impl App {
                     }
                 }
             }
-            let (pins, visited, custom) = load_pins_all(&g.path);
+            let (pins, legacy, by_save, custom) = load_pins_all(&g.path);
             m.pins = pins;
-            m.visited = visited;
+            m.legacy = legacy;
+            m.by_save = by_save;
+            m.save_id = None;
+            m.visited.clear();
             if let Some(c) = custom {
                 m.custom = c;
             }
@@ -364,46 +378,34 @@ impl App {
         if let Some(v) = view {
             let sp = space_of(v[0] as u8, g.area_kind(v[0] as u8));
             m.link = Some((sp, v[9] as f32, v[10] as f32));
-            if self.gba.hud && m.visited.insert((v[0] as u8, v[1] as u8)) {
-                m.pins_dirty = true;
-            }
         }
-        // besuchte Gebiete im Spielstand (je Spielstand eigene Reisepunkte): lesen, einmalig einrichten, aktuelles
-        // Gebiet eintragen
+        // Reisepunkte je Spielstand: Kennung aus dem Spielstand (fehlt sie, bekommt er eine neue – ein neues Spiel
+        // beginnt leer, ein laufendes Spiel von vor dieser Fassung übernimmt einmalig die bisher besuchten Räume)
         if self.gba.hud {
-            if let (Some(raw), Some(init)) = (g.peek(SAVE_AREAS, SAVE_AREA_BYTES), g.peek(SAVE_AREAS_INIT, 1)) {
-                let mut bits = [0u8; SAVE_AREA_BYTES];
-                bits.copy_from_slice(&raw);
-                let mut changed = false;
-                if init[0] & 1 == 0 {
-                    // Spielstand von vor dieser Fassung: ein laufendes Spiel (mehr als 3 Herzen) behält die bisher
-                    // besuchten Gebiete, ein neues Spiel beginnt leer
+            if let Some(raw) = g.peek(SAVE_ID, 5) {
+                let mut id = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
+                if raw[4] != SAVE_ID_MARK || id == 0 {
+                    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
+                    id = ((t ^ (t >> 29) ^ 0x9E37_79B9) as u32) | 1;
                     let max_hp = g.peek(0x0200_2AEB, 1).map_or(0, |b| b[0]);
-                    if max_hp > 24 {
-                        for &(a, _) in &m.visited {
-                            if (a as usize) < SAVE_AREA_BYTES * 8 {
-                                bits[a as usize / 8] |= 1 << (a % 8);
-                            }
-                        }
-                    }
-                    g.poke(SAVE_AREAS_INIT, &[init[0] | 1]);
-                    changed = true;
+                    let start = if max_hp > 24 { m.legacy.clone() } else { Default::default() };
+                    m.by_save.insert(id, start);
+                    let mut b = id.to_le_bytes().to_vec();
+                    b.push(SAVE_ID_MARK);
+                    g.poke(SAVE_ID, &b);
+                    m.pins_dirty = true;
                 }
-                if std::mem::take(&mut m.visit_all_pending) {
-                    bits = [0xFF; SAVE_AREA_BYTES];
-                    changed = true;
+                if m.save_id != Some(id) {
+                    m.save_id = Some(id);
+                    m.visited = m.by_save.get(&id).cloned().unwrap_or_default();
                 }
                 if let Some(v) = view {
-                    let a = v[0] as usize;
-                    if a < SAVE_AREA_BYTES * 8 && bits[a / 8] & (1 << (a % 8)) == 0 {
-                        bits[a / 8] |= 1 << (a % 8);
-                        changed = true;
+                    let k = (v[0] as u8, v[1] as u8);
+                    if m.visited.insert(k) {
+                        m.by_save.entry(id).or_default().insert(k);
+                        m.pins_dirty = true;
                     }
                 }
-                if changed {
-                    g.poke(SAVE_AREAS, &bits);
-                }
-                m.save_areas = Some(bits);
             }
         }
         // Schnellreise: springen, auf das Ende des Übergangs warten, Link auf eine freie Stelle stellen
@@ -422,11 +424,22 @@ impl App {
         }
         if m.pins_dirty {
             m.pins_dirty = false;
-            save_pins(&g.path, &m.pins, &m.visited, m.custom);
+            save_pins(&g.path, &m.pins, &m.legacy, &m.by_save, m.custom);
         }
         // gesehene Gebiete eintragen: Bild ohne Figuren an seiner Weltposition (nur im Raum, nur im Spiel)
         let tick = self.gba.play_frames;
-        if !m.open && self.gba.hud && tick >= m.last_cap + CAPTURE_EVERY {
+        // Minish Cap blendet über die Farben ein und aus (z. B. aus Weiß beim Spielstart): ein Bild aus dieser Zeit
+        // wäre auf der Karte ein weißlicher Fleck – erst 1,5 s nach dem Betreten eines Raums aufnehmen
+        if let Some(v) = view {
+            if (v[0], v[1]) != m.cap_room {
+                m.cap_room = (v[0], v[1]);
+                m.cap_since = tick;
+            }
+        }
+        // im Vorspann (vor dem Picori-Fest) liegt eine helle Lichtschicht über Links Haus und Umgebung – dann gar
+        // nicht aufnehmen, die vorab erstellte Karte bleibt stehen
+        let settled = tick >= m.cap_since + 90 && m.story >= 2;
+        if !m.open && self.gba.hud && settled && tick >= m.last_cap + CAPTURE_EVERY {
             m.last_cap = tick;
             if let (Some(v), Some(d)) = (view, m.data.as_mut()) {
                 if let Some((px, w, h)) = g.map_render_bg() {
@@ -457,6 +470,7 @@ impl App {
             if !p.is_empty() {
                 m.progress = p;
             }
+            m.story = g.peek(0x0200_2A48, 1).map_or(m.story, |b| b[0]);
         }
         if m.saved.elapsed().as_secs() > 60 {
             m.saved = Instant::now();
@@ -1137,13 +1151,13 @@ impl App {
             // Reisepunkte: Türen (Häuser, Cafés, Höhlen, Dungeons) und besuchte Räume; aktiv = dort schon gewesen,
             // inaktive nur bei X = alles (grau)
             for (i, dr) in d.doors.iter().enumerate() {
-                let on = tp_on(&m.visited, &m.save_areas, dr.area, dr.room);
+                let on = tp_on(&m.visited, dr.area, dr.room);
                 if dr.sp == sp && (on || all_tp) {
                     marks.push((to_screen(dr.x, dr.y), Sel::Door(i), Icon::Door, if on { DOOR } else { GREYC }, false));
                 }
             }
             for (&(a, rm), (rr, s)) in &m.rects {
-                let on = tp_on(&m.visited, &m.save_areas, a, rm);
+                let on = tp_on(&m.visited, a, rm);
                 // Räume der Oberwelt (die Gebiete selbst; Häuser haben ihre Tür)
                 if *s == sp && sp == 0 && rr[2] >= 200 && (on || all_tp) {
                     marks.push((to_screen(rr[0] as f32 + rr[2] as f32 * 0.5, rr[1] as f32 + rr[3] as f32 * 0.5), Sel::Travel(a, rm), Icon::Door, if on { DOOR } else { GREYC }, false));
@@ -1159,13 +1173,21 @@ impl App {
         }
         // Ziel der nächsten Hauptquest: Eingang des nächsten Dungeons
         let next_main = QUESTS.iter().position(|q| q.2 && m.progress.get(q.3).is_none_or(|&v| v < q.4)).unwrap_or(MAIN_GOALS.len() - 1);
-        let goal = if show(8) {
+        // allererste Hauptquest (Vorspann): mit Zelda zum Picori-Fest auf den Marktplatz von Hyrule-Stadt
+        let intro = m.story < 2;
+        let goal = if !show(8) {
+            None
+        } else if intro {
+            m.rects.get(&(0x02, 0x00)).filter(|(_, s)| *s == 0).map(|(rr, _)| (0, rr[0] as f32 + rr[2] as f32 * 0.5, rr[1] as f32 + rr[3] as f32 * 0.5))
+        } else {
             let want = MAIN_GOALS[next_main.min(MAIN_GOALS.len() - 1)];
             d.doors.iter().filter(|dr| want.contains(&dr.area)).min_by_key(|dr| dr.sp).map(|dr| (dr.sp, dr.x, dr.y))
-        } else {
-            None
         };
-        let goal_name = QUESTS.get(next_main).filter(|q| q.2).map(|q| if en { q.1 } else { q.0 }).unwrap_or(if en { "Dark Hyrule Castle" } else { "Dunkles Hyrule-Schloss" });
+        let goal_name = if intro {
+            if en { "Picori Festival: meet Zelda at the market" } else { "Picori-Fest: Zelda auf dem Marktplatz" }
+        } else {
+            QUESTS.get(next_main).filter(|q| q.2).map(|q| if en { q.1 } else { q.0 }).unwrap_or(if en { "Dark Hyrule Castle" } else { "Dunkles Hyrule-Schloss" })
+        };
         // Symbole am selben Ort im Kreis verteilen (wie bei A Link to the Past), nicht in der Übersicht
         if !overview {
             let mut groups: Vec<Vec<usize>> = Vec::new();
@@ -1203,12 +1225,12 @@ impl App {
             }),
             Some(Sel::Travel(a, r)) => Some((
                 format!("{} {}", tr(en, "SCHNELLREISE:", "FAST TRAVEL:"), m.area_names.get(&a).cloned().unwrap_or_default()),
-                if tp_on(&m.visited, &m.save_areas, a, r) { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
+                if tp_on(&m.visited, a, r) { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
             )),
             Some(Sel::Door(i)) => d.doors.get(i).map(|dr| {
                 (
                     format!("{} {}", tr(en, "EINGANG:", "ENTRANCE:"), m.area_names.get(&dr.area).cloned().unwrap_or_default()),
-                    if tp_on(&m.visited, &m.save_areas, dr.area, dr.room) { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
+                    if tp_on(&m.visited, dr.area, dr.room) { tr(en, "A: hinreisen", "A: travel there") } else { tr(en, "noch nicht besucht", "not visited yet") }.to_string(),
                 )
             }),
             Some(Sel::Pin(_)) => Some((tr(en, "EIGENE MARKIERUNG", "OWN MARKER").to_string(), tr(en, "A: entfernen", "A: remove").to_string())),
@@ -1541,15 +1563,26 @@ impl App {
 
 /// eigene Markierungen und besuchte Räume laden (`<rom>.tmcpins`: „p Raum x y Symbol“, „v Gebiet Raum“)
 fn load_pins(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::collections::BTreeSet<(u8, u8)>) {
-    let (p, v, _) = load_pins_all(rom);
+    let (p, v, _, _) = load_pins_all(rom);
     (p, v)
 }
 
-/// wie `load_pins`, dazu die Auswahl „Eigene“ (Zeile „c Bits“)
-fn load_pins_all(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::collections::BTreeSet<(u8, u8)>, Option<u16>) {
-    let custom = std::fs::read_to_string(rom.with_extension("tmcpins")).ok().and_then(|t| t.lines().find_map(|l| l.strip_prefix("c ").and_then(|v| v.trim().parse().ok())));
+
+/// Markierungen, alte besuchte Räume (ohne Spielstand-Kennung), besuchte Räume je Spielstand, eigene Auswahl
+#[allow(clippy::type_complexity)]
+fn load_pins_all(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::collections::BTreeSet<(u8, u8)>, HashMap<u32, std::collections::BTreeSet<(u8, u8)>>, Option<u16>) {
+    let text = std::fs::read_to_string(rom.with_extension("tmcpins")).unwrap_or_default();
+    let custom = text.lines().find_map(|l| l.strip_prefix("c ").and_then(|v| v.trim().parse().ok()));
+    let mut by_save: HashMap<u32, std::collections::BTreeSet<(u8, u8)>> = HashMap::new();
+    for l in text.lines() {
+        if let ["w", id, a, r] = l.split_whitespace().collect::<Vec<_>>().as_slice() {
+            if let (Ok(id), Ok(a), Ok(r)) = (u32::from_str_radix(id, 16), a.parse(), r.parse()) {
+                by_save.entry(id).or_default().insert((a, r));
+            }
+        }
+    }
     let (p, v) = load_pins_only(rom);
-    (p, v, custom)
+    (p, v, by_save, custom)
 }
 
 fn load_pins_only(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::collections::BTreeSet<(u8, u8)>) {
@@ -1575,13 +1608,20 @@ fn load_pins_only(rom: &std::path::Path) -> (Vec<(Space, f32, f32, u8)>, std::co
     (pins, vis)
 }
 
-fn save_pins(rom: &std::path::Path, pins: &[(Space, f32, f32, u8)], vis: &std::collections::BTreeSet<(u8, u8)>, custom: u16) {
+fn save_pins(rom: &std::path::Path, pins: &[(Space, f32, f32, u8)], vis: &std::collections::BTreeSet<(u8, u8)>, by_save: &HashMap<u32, std::collections::BTreeSet<(u8, u8)>>, custom: u16) {
     let mut t = format!("c {custom}\n");
     for (sp, x, y, sym) in pins {
         t += &format!("p {sp} {x:.0} {y:.0} {sym}\n");
     }
     for (a, r) in vis {
         t += &format!("v {a} {r}\n");
+    }
+    let mut ids: Vec<&u32> = by_save.keys().collect();
+    ids.sort();
+    for id in ids {
+        for (a, r) in &by_save[id] {
+            t += &format!("w {id:08X} {a} {r}\n");
+        }
     }
     let _ = std::fs::write(rom.with_extension("tmcpins"), t);
 }
@@ -1653,31 +1693,31 @@ impl App {
     }
 }
 
-/// Reisepunkt aktiv: Raum schon besucht und sein Gebiet im laufenden Spielstand besucht
-fn tp_on(visited: &std::collections::BTreeSet<(u8, u8)>, save: &Option<[u8; SAVE_AREA_BYTES]>, area: u8, room: u8) -> bool {
-    visited.contains(&(area, room)) && save.is_none_or(|b| (area as usize) < SAVE_AREA_BYTES * 8 && b[area as usize / 8] & (1 << (area % 8)) != 0)
+/// Reisepunkt aktiv: Raum im laufenden Spielstand schon besucht
+fn tp_on(visited: &std::collections::BTreeSet<(u8, u8)>, area: u8, room: u8) -> bool {
+    visited.contains(&(area, room))
 }
 
-/// Besuchte Gebiete je Spielstand: freie Bytes im Spielstand des Spiels (`gSave.fillerA`, ab gSave+0x0A), ein Bit je
-/// Gebiet (0x90 Gebiete = 18 Byte); gSave+0x1F Bit 0 = von Zelda Core eingerichtet. So hat ein neues Spiel noch keine
-/// Reisepunkte – nur die Gebiete, in denen man in diesem Spielstand schon war.
-const SAVE_AREAS: u32 = 0x0200_2A4A;
-const SAVE_AREA_BYTES: usize = 18;
-const SAVE_AREAS_INIT: u32 = 0x0200_2A5F;
+/// Kennung des Spielstands: freie Bytes im Spielstand des Spiels (`gSave.filler22`, ab gSave+0x22): 4 Byte Kennung,
+/// dann ein Merkzeichen. Spielstände und ihre Savestates behalten sie, ein neues Spiel bekommt eine neue.
+const SAVE_ID: u32 = 0x0200_2A62;
+const SAVE_ID_MARK: u8 = 0x5A;
 
 impl MapUi {
-    /// Reisepunkt aktiv: Raum schon besucht und sein Gebiet im laufenden Spielstand besucht
+    /// Reisepunkt aktiv: Raum im laufenden Spielstand schon besucht
     pub fn tp_on(&self, area: u8, room: u8) -> bool {
-        tp_on(&self.visited, &self.save_areas, area, room)
+        tp_on(&self.visited, area, room)
     }
 
     /// 100-%-Cheat: alle Reisepunkte freischalten (jeder Raum und jedes Ziel einer Tür gilt als besucht)
     pub fn visit_all(&mut self) {
-        self.visit_all_pending = true;
-        let keys: Vec<(u8, u8)> = self.rects.keys().copied().collect();
-        self.visited.extend(keys);
+        let mut keys: Vec<(u8, u8)> = self.rects.keys().copied().collect();
         if let Some(d) = &self.data {
-            self.visited.extend(d.doors.iter().map(|d| (d.area, d.room)));
+            keys.extend(d.doors.iter().map(|d| (d.area, d.room)));
+        }
+        self.visited.extend(keys.iter().copied());
+        if let Some(id) = self.save_id {
+            self.by_save.entry(id).or_default().extend(keys);
         }
         self.pins_dirty = true;
     }
