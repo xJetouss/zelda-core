@@ -323,7 +323,7 @@ impl MapData {
 }
 
 /// Fassung der vorab erstellten Karte (bei Änderungen am Verfahren erhöhen: dann wird neu erstellt)
-pub const GEN_VERSION: i32 = 3;
+pub const GEN_VERSION: i32 = 4;
 
 impl MapData {
     /// ganze Karte schon erstellt?

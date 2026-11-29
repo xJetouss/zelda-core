@@ -491,9 +491,33 @@ EXPORT const uint32_t* tmc_render_bg(int* w, int* h) {
     /* Fenster aus (dunkle Gebiete wie das Königliche Tal zeigen sonst nur die Lichtkreise) */
     const u8 disp_hi = gIoMem[0x01];
     gIoMem[0x01] = (u8)(disp_hi & ~0xE0);
+    /* Farbblenden (aus Weiß beim Spielstart, nach Schwarz bei Übergängen) wirken auf die Farbpalette: für die
+     * Aufnahme die Farben ohne Blende einsetzen, danach wieder die geblendeten */
+    extern u32 gUsedPalettes;
+    extern void FadeVBlank(void);
+    u16 fade_amt[0x20];
+    int faded = 0;
+    for (int i = 0; i < 0x20; i++) {
+        fade_amt[i] = gUnk_020354C0[i].unk2;
+        faded |= fade_amt[i] != 0;
+    }
+    const u32 used = gUsedPalettes;
+    if (faded) {
+        for (int i = 0; i < 0x20; i++)
+            gUnk_020354C0[i].unk2 = 0;
+        gUsedPalettes = 0xFFFFFFFF;
+        FadeVBlank();
+    }
     Port_PPU_SetPresentIsFirstOfTick(false);
     Port_PPU_PresentFrame();
     port_hdma_vblank_reset();
+    if (faded) {
+        for (int i = 0; i < 0x20; i++)
+            gUnk_020354C0[i].unk2 = fade_amt[i];
+        gUsedPalettes = 0xFFFFFFFF;
+        FadeVBlank();
+    }
+    gUsedPalettes = used | (faded ? 0xFFFFFFFF : 0);
     gIoMem[0x50] = bld;
     gIoMem[0x01] = disp_hi;
     gTmcCoreLayers = layers;

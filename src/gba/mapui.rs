@@ -1261,6 +1261,21 @@ impl App {
                 crate::pixfont::text(p, *pos, gfx::Align2::CENTER_CENTER, name, gp, Color32::from_rgb(255, 240, 200));
             }
         }
+        // Ziel der Hauptquest: pulsierender Rahmen mit Quest-Symbol (wie bei A Link to the Past) – vor den Symbolen
+        // gezeichnet, und das „!“ sitzt dort, wo kein anderes Symbol ist (sonst verdeckt es z. B. ein Herzteil)
+        if let Some((gsp, gx_, gy_)) = goal {
+            let at = to_screen(gx_, gy_);
+            if gsp == sp && r.expand(rad).contains(at) {
+                let bob = ((t * 3.0).sin() * 2.0).round() * gp;
+                let ss = rad * 1.1 + ((t * 4.0).sin() + 1.0) * gp;
+                p.rect_stroke(gfx::Rect::from_center_size(at, gfx::vec2(ss * 2.0, ss * 2.0)), 0.0, Stroke::new(gp * 1.5, GOLD));
+                let off = rad * 1.1 + 2.0 * gp + rad * 0.9;
+                let free = |c: gfx::Pos2| marks.iter().all(|mk| mk.0.distance(c) > rad * 1.5);
+                let spots = [gfx::vec2(0.0, -off), gfx::vec2(off, -off * 0.5), gfx::vec2(-off, -off * 0.5), gfx::vec2(off, 0.0), gfx::vec2(-off, 0.0), gfx::vec2(0.0, off)];
+                let d = spots.iter().copied().find(|v| free(at + *v)).unwrap_or(gfx::vec2(0.0, -off - rad * 1.6));
+                paint_icon(p, at + d - gfx::vec2(0.0, bob), rad * 0.75, Icon::Quest, Color32::WHITE);
+            }
+        }
         for (pos, s_, icon, col, dot) in &marks {
             if !r.expand(rad * 2.0).contains(*pos) {
                 continue;
@@ -1290,17 +1305,8 @@ impl App {
                 self.link_dot(p, lp, gp, rad * 0.6);
             }
         }
-        // Ziel der Hauptquest: pulsierender Rahmen mit Quest-Symbol (wie bei A Link to the Past)
-        if let Some((gsp, gx_, gy_)) = goal {
-            if gsp == sp {
-                let at = to_screen(gx_, gy_);
-                if r.expand(rad).contains(at) {
-                    let bob = ((t * 3.0).sin() * 2.0).round() * gp;
-                    let ss = rad * 1.1 + ((t * 4.0).sin() + 1.0) * gp;
-                    p.rect_stroke(gfx::Rect::from_center_size(at, gfx::vec2(ss * 2.0, ss * 2.0)), 0.0, Stroke::new(gp * 1.5, GOLD));
-                    paint_icon(p, at - gfx::vec2(0.0, ss + rad * 0.9 + bob), rad * 0.75, Icon::Quest, Color32::WHITE);
-                }
-            }
+        // Ziel der Hauptquest: Hinweis oben links
+        if goal.is_some() {
             let txt = format!("{} {goal_name}", tr(en, "ZIEL:", "GOAL:"));
             let small = fs * 0.75;
             let tw = self.text_w(p, &txt, small);

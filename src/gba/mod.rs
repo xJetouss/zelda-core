@@ -2632,6 +2632,59 @@ Items {:?}", &ew[0x2AE8..0x2B04], &ew[0x2B32..0x2B54], minish::owned(&ew[0x2B32.
         }
     }
 
+    /// Picori: Kartenbild während einer Farbblende (Schnellreise blendet nach Schwarz) – das Bild ohne Figuren soll
+    /// die normalen Farben behalten, das Spielbild wird dunkel
+    #[test]
+    #[ignore]
+    fn dev_rc_fade() {
+        let (Ok(p), Ok(st)) = (std::env::var("PASTLINK_GBA_ROM"), std::env::var("GBA_RC_STATE")) else { return };
+        let out = std::env::var("PASTLINK_OUT").unwrap_or_else(|_| ".".into());
+        let mut g = Gba::load_with(Path::new(&p), true, false).unwrap();
+        while g.loading() {
+            g.run_frame(0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let raw = std::fs::read(st).ok().and_then(|d| lz4_flex::decompress_size_prepended(&d).ok()).unwrap_or_default();
+        assert!(g.load_state(&raw), "Stand passt nicht zur DLL");
+        for _ in 0..60 {
+            g.run_frame(0);
+        }
+        let lum = |px: &[u8]| -> f32 {
+            let v: Vec<f32> = px.chunks_exact(4).filter(|c| !(c[0] >= 200 && c[1] <= 60 && c[2] >= 200)).map(|c| (c[0] as f32 + c[1] as f32 + c[2] as f32) / 3.0).collect();
+            v.iter().sum::<f32>() / v.len().max(1) as f32
+        };
+        let base = g.map_render_bg().map(|b| lum(&b.0)).unwrap_or(0.0);
+        let v = g.map_view().unwrap();
+        println!("Raum {:02X}:{:02X} Grundhelligkeit {base:.0}", v[0], v[1]);
+        // Tür / Schnellreise in denselben Raum: blendet aus und wieder ein
+        let (a, r) = (v[0] as u8, v[1] as u8);
+        let mut started = false;
+        let mut worst = 0.0f32;
+        for f in 0..200 {
+            if !started {
+                started = g.travel(a, r, v[9] - v[3], v[10] - v[4]);
+            }
+            g.run_frame(0);
+            let fg = lum(&g.frame);
+            if let Some((px, w, h)) = g.map_render_bg() {
+                let bg = lum(&px);
+                if f % 4 == 0 {
+                    println!("f{f:3} Spielbild {fg:5.0}  Kartenbild {bg:5.0}");
+                }
+                if g.map_view().is_some_and(|m| m[0] == v[0] && m[1] == v[1]) {
+                    worst = worst.max((bg - base).abs());
+                }
+                if f == 10 {
+                    let c: Vec<crate::gfx::Color32> = px.chunks_exact(4).map(|c| crate::gfx::Color32::from_rgb(c[0], c[1], c[2])).collect();
+                    crate::devtest::bmp(&format!("{out}/fade_bg.bmp"), w, h, &c);
+                    let c: Vec<crate::gfx::Color32> = g.frame.chunks_exact(4).map(|c| crate::gfx::Color32::from_rgb(c[0], c[1], c[2])).collect();
+                    crate::devtest::bmp(&format!("{out}/fade_fg.bmp"), g.w, g.h, &c);
+                }
+            }
+        }
+        println!("größte Abweichung des Kartenbilds: {worst:.0}");
+    }
+
     /// Picori: Grundlagen der Karte – Ansicht beim Laufen, Bild ohne Figuren, Fundorte mit Position und Stand
     #[test]
     #[ignore]
