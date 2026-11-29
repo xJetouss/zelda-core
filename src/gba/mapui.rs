@@ -315,19 +315,12 @@ impl App {
             // vorhandenen Raum fast ganz überdecken – sonst Reisepunkte an falschen Stellen (z. B. Königstal 0x38:
             // Einträge hinter dem Ende der Raumtabelle, die Reise dorthin stürzt ab)
             {
-                let mut ow: Vec<((u8, u8), [i32; 4])> = m.rects.iter().filter(|(_, (_, sp))| *sp == 0).map(|(k, (r, _))| (*k, *r)).collect();
-                ow.sort_by_key(|(k, _)| *k);
-                let big: Vec<[i32; 4]> = ow.iter().filter(|(_, r)| r[2] >= 1000).map(|(_, r)| *r).collect();
-                if let (Some(bx1), Some(by1)) = (big.iter().map(|r| r[0] + r[2]).max(), big.iter().map(|r| r[1] + r[3]).max()) {
-                    let mut keep: Vec<[i32; 4]> = Vec::new();
-                    for (k, r) in ow {
-                        let outside = r[0] < 0 || r[1] < 0 || r[0] + r[2] > bx1 || r[1] + r[3] > by1;
-                        let covered: i32 = keep.iter().map(|q| ((r[0] + r[2]).min(q[0] + q[2]) - r[0].max(q[0])).max(0) * ((r[1] + r[3]).min(q[1] + q[3]) - r[1].max(q[1])).max(0)).sum();
-                        if outside || covered * 2 > r[2] * r[3] {
-                            m.rects.remove(&k);
-                        } else {
-                            keep.push(r);
-                        }
+                let ow: Vec<((u8, u8), [i32; 4])> = m.rects.iter().filter(|(_, (_, sp))| *sp == 0).map(|(k, (r, _))| (*k, *r)).collect();
+                let all: Vec<(u8, u8)> = ow.iter().map(|(k, _)| *k).collect();
+                let ok: std::collections::HashSet<(u8, u8)> = super::tmcmap::filter_overworld(ow).into_iter().collect();
+                for k in all {
+                    if !ok.contains(&k) {
+                        m.rects.remove(&k);
                     }
                 }
             }

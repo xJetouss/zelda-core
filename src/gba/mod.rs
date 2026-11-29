@@ -2312,16 +2312,23 @@ Items {:?}", &ew[0x2AE8..0x2B04], &ew[0x2B32..0x2B54], minish::owned(&ew[0x2B32.
                 }
             }
         }
+        // Oberwelt-Räume wie auf der Karte: alle Räume der Oberwelt-Gebiete, gefiltert wie dort
+        let mut ow = Vec::new();
         for a in 0..0x90u8 {
             if g.area_kind(a) & 1 == 0 {
                 continue;
             }
-            for r in 0..64u8 {
-                if let Some(rr) = g.room_rect(a, r).filter(|rr| rr[2] >= 200) {
-                    if seen.insert((a, r)) {
-                        targets.push((format!("Gebiet {a:02X}"), a, r, rr[2] / 2, rr[3] / 2));
-                    }
+            for r in 0..g.room_count(a).clamp(0, 0x40) as u8 {
+                if let Some(rr) = g.room_rect(a, r) {
+                    ow.push(((a, r), rr));
                 }
+            }
+        }
+        let rect_of: std::collections::HashMap<(u8, u8), [i32; 4]> = ow.iter().copied().collect();
+        for (a, r) in tmcmap::filter_overworld(ow) {
+            let rr = rect_of[&(a, r)];
+            if rr[2] >= 200 && seen.insert((a, r)) {
+                targets.push((format!("Gebiet {a:02X}"), a, r, rr[2] / 2, rr[3] / 2));
             }
         }
         let limit: usize = std::env::var("TP_LIMIT").ok().and_then(|v| v.parse().ok()).unwrap_or(400);

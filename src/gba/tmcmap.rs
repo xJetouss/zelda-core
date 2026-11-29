@@ -580,3 +580,25 @@ impl MapGen {
         }
     }
 }
+
+/// Oberwelt-Räume filtern wie beim Erstellen der Karte: nur innerhalb der Welt (Ausdehnung der großen Gebiete) und
+/// keine, die einen schon vorhandenen Raum fast ganz überdecken (Sonderfassungen, Einträge hinter dem Tabellenende).
+/// `rooms`: ((Gebiet, Raum), Rechteck) – Rückgabe: die gültigen Schlüssel
+pub fn filter_overworld(mut rooms: Vec<((u8, u8), [i32; 4])>) -> Vec<(u8, u8)> {
+    rooms.sort_by_key(|(k, _)| *k);
+    let big: Vec<[i32; 4]> = rooms.iter().filter(|(_, r)| r[2] >= 1000).map(|(_, r)| *r).collect();
+    let (Some(bx1), Some(by1)) = (big.iter().map(|r| r[0] + r[2]).max(), big.iter().map(|r| r[1] + r[3]).max()) else {
+        return rooms.into_iter().map(|(k, _)| k).collect();
+    };
+    let mut keep: Vec<[i32; 4]> = Vec::new();
+    let mut ok = Vec::new();
+    for (k, r) in rooms {
+        let outside = r[0] < 0 || r[1] < 0 || r[0] + r[2] > bx1 || r[1] + r[3] > by1;
+        let covered: i32 = keep.iter().map(|q| ((r[0] + r[2]).min(q[0] + q[2]) - r[0].max(q[0])).max(0) * ((r[1] + r[3]).min(q[1] + q[3]) - r[1].max(q[1])).max(0)).sum();
+        if !outside && covered * 2 <= r[2] * r[3] {
+            keep.push(r);
+            ok.push(k);
+        }
+    }
+    ok
+}
