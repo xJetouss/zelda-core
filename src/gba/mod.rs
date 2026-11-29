@@ -254,6 +254,9 @@ mod running {
         /// Y-Taste: 0 = frei, 1 = Item gerade auf B gelegt, 2 = B wird gedrückt, 3.. = B-Item zurückstellen
         y_phase: u8,
         y_b_orig: u8,
+        /// A/B beim letzten Abgleich (jedes Item nur auf einer Taste: Y, B oder A) und Bildzähler dafür
+        eq_prev: Option<(u8, u8)>,
+        eq_tick: u32,
         /// Probelauf (Titelbild): nie den Batterie-Speicher schreiben
         pub(super) no_save: bool,
         /// Speicherstand des Spiels als .sav schreiben (Einstellung „Spielinterne Spielstände speichern“, wie bei
@@ -304,6 +307,8 @@ mod running {
                         temp_cheats: Vec::new(),
                         y_phase: 0,
                         y_b_orig: 0,
+                        eq_prev: None,
+                        eq_tick: 0,
                         rc: Some(core),
                         rc_write: write_sav,
                         force_map: false,
@@ -355,6 +360,8 @@ mod running {
                 temp_cheats: Vec::new(),
                 y_phase: 0,
                 y_b_orig: 0,
+                eq_prev: None,
+                eq_tick: 0,
                 rc: None,
                 rc_write: false,
                 force_map: false,
@@ -412,6 +419,7 @@ mod running {
 
         /// ein Bild mit diesen Tasten (SNES-Bitbelegung)
         pub fn run_frame(&mut self, pad: u16) {
+            self.y_unique();
             let pad = self.y_step(pad);
             // X = Select (am Controller liegt Select/Minus bei Zelda Core auf „Karte“; der GBA hat kein X)
             let pad = if pad & 0x0040 != 0 { pad | 0x2000 } else { pad };
@@ -613,6 +621,60 @@ mod running {
                 _ => {}
             }
             pad
+        }
+
+        /// Item auf Y legen. Liegt es schon auf A oder B, bekommt diese Taste das bisherige Y-Item (wie das Spiel A und
+        /// B tauscht) – jedes Item liegt nur auf einer Taste. Sonst prüft das Spiel beim Halten (Schild, Krug, Bogen …)
+        /// die falsche Taste und bricht sofort ab.
+        pub fn set_y(&mut self, item: u8) {
+            let old = self.cfg.y_item;
+            if item != 0 && self.is_minish() && self.y_phase == 0 {
+                if let Some(cur) = self.peek(minish::EQUIP_A, 2) {
+                    let back = if old != item && self.owned_items().contains(&old) { old } else { 0 };
+                    if cur[0] == item {
+                        self.poke(minish::EQUIP_A, &[back]);
+                    } else if cur[1] == item {
+                        self.poke(minish::EQUIP_B, &[back]);
+                    }
+                }
+            }
+            self.cfg.y_item = item;
+            self.save_cfg();
+            self.eq_prev = None;
+        }
+
+        /// je Bild: liegt das Y-Item auch auf A oder B (im Item-Menü des Spiels dorthin gelegt), tauschen – Y bekommt
+        /// das Item, das vorher auf dieser Taste lag; ohne bekannten Vorstand kommt es von A/B herunter
+        fn y_unique(&mut self) {
+            let y = self.cfg.y_item;
+            if y == 0 || self.y_phase != 0 || !self.is_minish() {
+                self.eq_prev = None;
+                return;
+            }
+            // mGBA liest den Speicher über einen Spielstand: dort nur zweimal pro Sekunde
+            self.eq_tick = self.eq_tick.wrapping_add(1);
+            if self.rc.is_none() && self.eq_tick % 30 != 0 {
+                return;
+            }
+            if !self.hud_visible() {
+                return;
+            }
+            let Some(cur) = self.peek(minish::EQUIP_A, 2) else { return };
+            let (a, b) = (cur[0], cur[1]);
+            if a == y || b == y {
+                let (addr, prev) = if a == y { (minish::EQUIP_A, self.eq_prev.map(|p| p.0)) } else { (minish::EQUIP_B, self.eq_prev.map(|p| p.1)) };
+                match prev {
+                    Some(p) if p != y => {
+                        // gerade auf A/B gelegt: Y bekommt das alte Item dieser Taste
+                        self.cfg.y_item = if p != 0 && minish::EQUIPPABLE.contains(&p) { p } else { 0 };
+                        self.save_cfg();
+                    }
+                    _ => {
+                        self.poke(addr, &[0]);
+                    }
+                }
+            }
+            self.eq_prev = self.peek(minish::EQUIP_A, 2).map(|c| (c[0], c[1]));
         }
 
         /// Y-Taste gerade in Benutzung (Y-Item liegt vorübergehend auf B); Item, das sonst auf B liegt
@@ -2629,6 +2691,49 @@ Items {:?}", &ew[0x2AE8..0x2B04], &ew[0x2B32..0x2B54], minish::owned(&ew[0x2B32.
                 }
             }
             crate::devtest::bmp(&format!("{out}/gen_{sp:03}.bmp"), w, h, &img);
+        }
+    }
+
+    /// Picori: Schild auf Y – alt (Y-Item liegt zugleich auf A/B) und neu (set_y tauscht), Bilder beim Halten von Y
+    #[test]
+    #[ignore]
+    fn dev_rc_yshield() {
+        let (Ok(p), Ok(st)) = (std::env::var("PASTLINK_GBA_ROM"), std::env::var("GBA_RC_STATE")) else { return };
+        let out = std::env::var("PASTLINK_OUT").unwrap_or_else(|_| ".".into());
+        let item: u8 = std::env::var("YITEM").ok().and_then(|v| v.parse().ok()).unwrap_or(13);
+        let mut g = Gba::load_with(Path::new(&p), true, false).unwrap();
+        while g.loading() {
+            g.run_frame(0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let raw = std::fs::read(st).ok().and_then(|d| lz4_flex::decompress_size_prepended(&d).ok()).unwrap_or_default();
+        for (k, new) in [(0, false), (1, true)] {
+            assert!(g.load_state(&raw), "Stand passt nicht zur DLL");
+            g.run_frame(0);
+            let ab = g.peek(minish::EQUIP_A, 2).unwrap();
+            println!("{} A={} B={} besitzt {:?}", if new { "neu" } else { "alt" }, ab[0], ab[1], g.owned_items());
+            if new {
+                g.set_y(item);
+            } else {
+                g.cfg.y_item = item;
+            }
+            for _ in 0..5 {
+                g.run_frame(0);
+            }
+            let ab = g.peek(minish::EQUIP_A, 2).unwrap();
+            println!("  nach Belegung: A={} B={} Y={}", ab[0], ab[1], g.cfg.y_item);
+            for f in 0..60 {
+                g.run_frame(0x4000);
+                if f == 40 {
+                    let c: Vec<crate::gfx::Color32> = g.frame.chunks_exact(4).map(|c| crate::gfx::Color32::from_rgb(c[0], c[1], c[2])).collect();
+                    crate::devtest::bmp(&format!("{out}/y{k}.bmp"), g.w, g.h, &c);
+                }
+            }
+            for _ in 0..10 {
+                g.run_frame(0);
+            }
+            let ab = g.peek(minish::EQUIP_A, 2).unwrap();
+            println!("  nach Y: A={} B={} Y={}", ab[0], ab[1], g.cfg.y_item);
         }
     }
 

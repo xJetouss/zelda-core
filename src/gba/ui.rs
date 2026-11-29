@@ -337,8 +337,7 @@ impl App {
             pad &= !0x4000;
             let mi = if mi == 16 { 15 } else { mi };
             if y_edge && super::minish::EQUIPPABLE.contains(&mi) {
-                g.cfg.y_item = mi;
-                g.save_cfg();
+                g.set_y(mi);
                 self.gba.dirty = true;
             }
         }
@@ -569,8 +568,7 @@ impl App {
                         1 => g.equip(false, i),
                         2 => g.equip(true, i),
                         _ => {
-                            g.cfg.y_item = i;
-                            g.save_cfg();
+                            g.set_y(i);
                         }
                     }
                 }

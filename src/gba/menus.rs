@@ -369,8 +369,7 @@ impl Root {
                                 0 => g.equip(true, item),
                                 1 => g.equip(false, item),
                                 _ => {
-                                    g.cfg.y_item = item;
-                                    g.save_cfg();
+                                    g.set_y(item);
                                 }
                             }
                         }
