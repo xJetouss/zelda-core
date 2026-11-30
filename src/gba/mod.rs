@@ -872,6 +872,14 @@ mod running {
         pub fn room_exits(&self) -> Vec<(i32, i32, u8, u8, i32, i32)> {
             self.rc.as_ref().map_or(Vec::new(), |c| c.room_exits())
         }
+        /// Gegner im Bild (nur PC-Fassung): x, y auf dem Bild, Leben, Art, Platz
+        pub fn enemies(&self) -> Vec<[i32; 5]> {
+            self.rc.as_ref().map_or(Vec::new(), |c| c.enemies())
+        }
+        /// Bereiche mit wechselnder Kachelgrafik im aktuellen Raum (Minish-Dorf)
+        pub fn gfx_regions(&self) -> Vec<[i32; 4]> {
+            self.rc.as_ref().map_or(Vec::new(), |c| c.gfx_regions())
+        }
         /// Item-Grafiken aus dem Item-Menü des Spiels (ohne Tastenkreis, Flaschen mit Inhalt): Spielstand merken, Menü
         /// öffnen, alle Items aufnehmen, Spielstand zurück – unsichtbar für den Spieler (nur PC-Fassung)
         pub fn capture_menu_icons(&mut self) -> std::collections::HashMap<u8, Vec<u8>> {
@@ -2692,6 +2700,46 @@ Items {:?}", &ew[0x2AE8..0x2B04], &ew[0x2B32..0x2B54], minish::owned(&ew[0x2B32.
             }
             crate::devtest::bmp(&format!("{out}/gen_{sp:03}.bmp"), w, h, &img);
         }
+    }
+
+    /// Picori: Gegnerliste für Mods – in den Minish-Wald springen, Gegner mit Kästchen ins Bild zeichnen
+    #[test]
+    #[ignore]
+    fn dev_rc_enemies() {
+        let (Ok(p), Ok(st)) = (std::env::var("PASTLINK_GBA_ROM"), std::env::var("GBA_RC_STATE")) else { return };
+        let out = std::env::var("PASTLINK_OUT").unwrap_or_else(|_| ".".into());
+        let mut g = Gba::load_with(Path::new(&p), true, false).unwrap();
+        while g.loading() {
+            g.run_frame(0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let raw = std::fs::read(st).ok().and_then(|d| lz4_flex::decompress_size_prepended(&d).ok()).unwrap_or_default();
+        assert!(g.load_state(&raw), "Stand passt nicht zur DLL");
+        let (a, r) = (std::env::var("EN_AREA").ok().and_then(|v| u8::from_str_radix(&v, 16).ok()).unwrap_or(0), 0u8);
+        let rr = g.room_rect(a, r).unwrap();
+        let mut f = 0;
+        while !g.warp(a, r, rr[2] / 2, rr[3] / 2) && f < 300 {
+            g.run_frame(0);
+            f += 1;
+        }
+        for _ in 0..240 {
+            g.run_frame(0);
+        }
+        let en = g.enemies();
+        println!("Ansicht {:?}", g.map_view());
+        println!("Gegner: {en:?}");
+        let mut c: Vec<crate::gfx::Color32> = g.frame.chunks_exact(4).map(|c| crate::gfx::Color32::from_rgb(c[0], c[1], c[2])).collect();
+        for e in &en {
+            for dx in -8..8 {
+                for dy in [-24i32, -23] {
+                    let (x, y) = (e[0] + dx, e[1] + dy);
+                    if x >= 0 && y >= 0 && (x as usize) < g.w && (y as usize) < g.h {
+                        c[y as usize * g.w + x as usize] = crate::gfx::Color32::from_rgb(255, 0, 0);
+                    }
+                }
+            }
+        }
+        crate::devtest::bmp(&format!("{out}/enemies.bmp"), g.w, g.h, &c);
     }
 
     /// Picori: Schild auf Y – alt (Y-Item liegt zugleich auf A/B) und neu (set_y tauscht), Bilder beim Halten von Y

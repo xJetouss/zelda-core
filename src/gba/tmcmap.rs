@@ -323,7 +323,7 @@ impl MapData {
 }
 
 /// Fassung der vorab erstellten Karte (bei Änderungen am Verfahren erhöhen: dann wird neu erstellt)
-pub const GEN_VERSION: i32 = 4;
+pub const GEN_VERSION: i32 = 5;
 
 impl MapData {
     /// ganze Karte schon erstellt?
@@ -355,6 +355,8 @@ pub struct MapGen {
     shots: Vec<(i32, i32)>,
     shot: usize,
     settle: u32,
+    /// Raum mit wechselnder Kachelgrafik: je Aufnahme länger warten
+    slow: bool,
     saved: Vec<u8>,
     pub done: bool,
     pub skipped: Vec<(u8, u8)>,
@@ -410,7 +412,7 @@ impl MapGen {
                 true
             });
         }
-        Some(MapGen { rooms, i: 0, phase: GenPhase::Warp, wait: 0, shots: Vec::new(), shot: 0, settle: 0, saved, done: false, skipped: Vec::new() })
+        Some(MapGen { rooms, i: 0, phase: GenPhase::Warp, wait: 0, shots: Vec::new(), shot: 0, settle: 0, slow: false, saved, done: false, skipped: Vec::new() })
     }
 
     /// abbrechen: Spiel zurück auf den Stand vor dem Erstellen
@@ -502,6 +504,22 @@ impl MapGen {
                         let xs = axis(r[0], r[2], fw);
                         let ys = axis(r[1], r[3], fh);
                         self.shots = ys.iter().flat_map(|&y| xs.iter().map(move |&x| (x, y))).collect();
+                        // wechselnde Kachelgrafik (Minish-Dorf): je Bereich eine Aufnahme mit ihm in der Bildmitte –
+                        // nur dann ist seine Grafik geladen (andere Häuser blendet die Aufnahme aus)
+                        let regs = g.gfx_regions();
+                        self.slow = !regs.is_empty();
+                        for q in regs {
+                            // Bereich größer als das Bild: mehrere Aufnahmen über ihn verteilt
+                            let qx = axis(r[0] + q[0], q[2], fw);
+                            let qy = axis(r[1] + q[1], q[3], fh);
+                            for &y in &qy {
+                                for &x in &qx {
+                                    let x = if q[2] <= fw { r[0] + q[0] + q[2] / 2 - fw / 2 } else { x };
+                                    let y = if q[3] <= fh { r[1] + q[1] + q[3] / 2 - fh / 2 } else { y };
+                                    self.shots.push((x.clamp(r[0], (r[0] + r[2] - fw).max(r[0])), y.clamp(r[1], (r[1] + r[3] - fh).max(r[1]))));
+                                }
+                            }
+                        }
                         // Türen in andere Gebiete (Häuser, Cafés, Höhlen, Dungeons) – je Ziel nur einmal
                         for (x, y, ta, tr, ex, ey) in g.room_exits() {
                             let tsp = if g.area_kind(ta) & 1 != 0 { 0 } else { ta as Space + 1 };
@@ -552,7 +570,7 @@ impl MapGen {
                     g.gen_ready();
                     g.run_frame(0);
                     self.settle += 1;
-                    if self.settle >= 3 {
+                    if self.settle >= if self.slow { 16 } else { 3 } {
                         if let (Some(v), Some((px, w, h))) = (g.map_view(), g.map_render_bg()) {
                             #[cfg(test)]
                             if let Ok(dir) = std::env::var("GBA_GEN_DUMP") {

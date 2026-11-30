@@ -233,6 +233,11 @@ pub mod minish {
     /// Kamera (linke obere Ecke in der Welt)
     pub const INFO_CAM_X: u32 = INFO + 0x0E;
     pub const INFO_CAM_Y: u32 = INFO + 0x10;
+    /// Gegner im Bild (nach dem Spielbild, also in `post`): Anzahl (höchstens 16)
+    pub const ENEMY_COUNT: u32 = INFO + 0x40;
+    /// je Gegner 8 Byte ab hier: Bild-x (i16), Bild-y (i16, Mitte unten), Leben (u8), Gegner-Art (u8), Platz (u8)
+    pub const ENEMIES: u32 = INFO + 0x48;
+    pub const ENEMY_SIZE: u32 = 8;
 }
 
 /// CPU-Register für `reg` / `set_reg`

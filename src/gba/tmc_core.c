@@ -157,6 +157,10 @@ EXPORT int tmc_run_frame(uint16_t keys) {
         TmcCore_UpdateHideCounts();
     }
     SignalObjectAndWait(sGo, sDone, INFINITE, FALSE);
+    {
+        extern void TmcCore_TrackGfx(void);
+        TmcCore_TrackGfx();
+    }
     return sState == 1;
 }
 
@@ -472,6 +476,98 @@ EXPORT int tmc_view(int* out) {
     return 1;
 }
 
+/* ---------------------------------------------------------------------------------------------------------------
+ * Wechselnde Kachelgrafik (Minish-Dorf): die Häuser teilen sich einen Grafikspeicher, das Spiel lädt jeweils die
+ * Grafik des Hauses, das gerade im Bild ist (über 8 Bilder). Für die Karte: Häuser, deren Grafik gerade nicht (fertig)
+ * geladen ist, nicht aufnehmen – sonst steht dort Kachelsalat.
+ * ------------------------------------------------------------------------------------------------------------- */
+extern const u16 gUnk_08108050[];
+extern const u16 gUnk_08108050_eu[];
+static u8 sGfxSeen = 0xFF;
+static int sGfxSince;
+
+static const u16* GfxRegions(void) {
+    if (gMain.task != 2 || gRoomControls.area != AREA_MINISH_VILLAGE || gRoomControls.room != 0)
+        return NULL;
+    return REGION_IS_EU ? gUnk_08108050_eu : gUnk_08108050;
+}
+
+void TmcCore_TrackGfx(void) {
+    if (GfxRegions() == NULL) {
+        sGfxSeen = 0xFF;
+        sGfxSince = 0;
+        return;
+    }
+    const u8 cur = gRoomVars.graphicsGroups[0];
+    if (cur != sGfxSeen) {
+        sGfxSeen = cur;
+        sGfxSince = 0;
+    } else if (sGfxSince < 1000) {
+        sGfxSince++;
+    }
+}
+
+/* Bereiche (Raumkoordinaten x, y, Breite, Höhe) der wechselnden Grafik im aktuellen Raum; Anzahl */
+EXPORT int tmc_gfx_regions(int* out, int cap) {
+    const u16* r = GfxRegions();
+    int n = 0;
+    for (; r && *r != 0xFF && n < cap; r += 5, n++) {
+        out[n * 4 + 0] = r[1];
+        out[n * 4 + 1] = r[2];
+        out[n * 4 + 2] = r[3];
+        out[n * 4 + 3] = r[4];
+    }
+    return n;
+}
+
+static void TmcCore_MaskGfxRegions(void) {
+    const u16* r = GfxRegions();
+    if (r == NULL)
+        return;
+    /* fertig geladen: 8 Bilder nach dem Wechsel (mit Reserve) */
+    const int ready = sGfxSince >= 12;
+    const int sx = gRoomControls.scroll_x - gRoomControls.origin_x;
+    const int sy = gRoomControls.scroll_y - gRoomControls.origin_y;
+    u8* px = (u8*)sCap;
+    for (; *r != 0xFF; r += 5) {
+        if (ready && r[0] == sGfxSeen)
+            continue;
+        int x0 = r[1] - sx, y0 = r[2] - sy, x1 = x0 + r[3], y1 = y0 + r[4];
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > sCapW) x1 = sCapW;
+        if (y1 > sCapH) y1 = sCapH;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) {
+                u8* p = px + ((size_t)y * sCapW + x) * 4;
+                p[0] = 0xFF;
+                p[1] = 0x00;
+                p[2] = 0xFF;
+            }
+    }
+}
+
+/* Gegner für Mods: je Gegner 5 Werte – Bildposition x, y (Mitte unten, Höhe eingerechnet), Leben, Gegner-Art,
+ * Platz in der Liste. Liefert die Anzahl. */
+EXPORT int tmc_enemies(int* out, int cap) {
+    if (gMain.task != 2)
+        return 0;
+    int n = 0;
+    for (int i = 0; i < MAX_ENTITIES && n < cap; i++) {
+        Entity* e = (Entity*)&gEntities[i];
+        if (e->next == NULL || e->kind != ENEMY || e->health == 0 || e->spriteSettings.draw == 0)
+            continue;
+        int* o = out + n * 5;
+        o[0] = e->x.HALF.HI - gRoomControls.scroll_x;
+        o[1] = e->y.HALF.HI + e->z.HALF.HI - gRoomControls.scroll_y;
+        o[2] = e->health;
+        o[3] = e->id;
+        o[4] = i;
+        n++;
+    }
+    return n;
+}
+
 /* das zuletzt gezeigte Spielbild noch einmal zeichnen – ohne Figuren (nur Hintergründe). Das Spiel läuft dabei
  * nicht weiter. Liefert RGBA (Breite × 160). */
 EXPORT const uint32_t* tmc_render_bg(int* w, int* h) {
@@ -511,6 +607,7 @@ EXPORT const uint32_t* tmc_render_bg(int* w, int* h) {
     Port_PPU_SetPresentIsFirstOfTick(false);
     Port_PPU_PresentFrame();
     port_hdma_vblank_reset();
+    TmcCore_MaskGfxRegions();
     if (faded) {
         for (int i = 0; i < 0x20; i++)
             gUnk_020354C0[i].unk2 = fade_amt[i];

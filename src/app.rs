@@ -3527,19 +3527,22 @@ pub fn in_game_map(s: &Snes) -> bool {
 }
 
 /// Linker Stick -> Steuerkreuz mit 8 Richtungen nach Winkel (Diagonalen etwas breiter = leichter zu treffen).
+/// Linker Stick → Steuerkreuz. Zwei Richtungen zugleich (schräg) nur, wenn der Stick wirklich zwischen zwei Achsen
+/// steht (35°–55°); sonst nur die stärkere Richtung – leicht schräg nach rechts oben ist also nur „rechts“.
 fn stick_dirs(x: f32, y: f32, dz: f32) -> u16 {
+    let (ax, ay) = (x.abs(), y.abs());
+    if (x * x + y * y).sqrt() <= dz.max(0.05) {
+        return 0;
+    }
+    // tan(35°): darunter zählt nur die Hauptachse
+    const DIAG: f32 = 0.70;
+    let both = ax.min(ay) > ax.max(ay) * DIAG;
     let mut p = 0u16;
-    if x > dz {
-        p |= 1 << 8;
+    if both || ax >= ay {
+        p |= if x > 0.0 { 1 << 8 } else { 1 << 9 };
     }
-    if x < -dz {
-        p |= 1 << 9;
-    }
-    if y > dz {
-        p |= 1 << 11;
-    }
-    if y < -dz {
-        p |= 1 << 10;
+    if both || ay > ax {
+        p |= if y > 0.0 { 1 << 11 } else { 1 << 10 };
     }
     p
 }

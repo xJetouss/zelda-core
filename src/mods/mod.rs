@@ -149,11 +149,31 @@ pub enum Sys<'a> {
     Snes { cpu: &'a mut Cpu, bus: &'a mut Bus },
     /// The Minish Cap (PC-Fassung): Tasten dieses Bilds, Ansicht (`tmc_view`), Item-Menü offen
     #[cfg(pastlink_gba)]
-    Gba { g: &'a mut crate::gba::Gba, pad: &'a mut u16, view: Option<[i32; 12]>, menu: bool },
+    Gba { g: &'a mut crate::gba::Gba, pad: &'a mut u16, view: Option<[i32; 12]>, menu: bool, en: [u8; MC_ENEMY_BYTES] },
 }
 
 /// The Minish Cap: Zusatz-Infos für Mods ab dieser Adresse (siehe `api::minish`)
 pub const MC_INFO: u32 = 0x0F00_0000;
+/// Gegnerliste (ab `MC_INFO + 0x40`): Anzahl, frei bis 0x48, dann je Gegner 8 Byte
+pub const MC_ENEMY_BYTES: usize = 0x88;
+
+/// The Minish Cap: Gegnerliste als Bytes (Aufbau wie `api::minish::ENEMY_…`)
+#[cfg(pastlink_gba)]
+fn mc_enemies(g: &crate::gba::Gba) -> [u8; MC_ENEMY_BYTES] {
+    let mut b = [0u8; MC_ENEMY_BYTES];
+    let list = g.enemies();
+    let n = list.len().min(16);
+    b[0] = n as u8;
+    for (k, e) in list.iter().take(n).enumerate() {
+        let o = 8 + k * 8;
+        b[o..o + 2].copy_from_slice(&(e[0] as i16).to_le_bytes());
+        b[o + 2..o + 4].copy_from_slice(&(e[1] as i16).to_le_bytes());
+        b[o + 4] = e[2].clamp(0, 255) as u8;
+        b[o + 5] = e[3] as u8;
+        b[o + 6] = e[4] as u8;
+    }
+    b
+}
 
 /// The Minish Cap: Zusatz-Infos als Bytes (Aufbau wie `api::minish::INFO_…`)
 #[cfg(pastlink_gba)]
@@ -225,12 +245,15 @@ impl Ctx<'_> {
         let b = match &self.sys {
             Sys::Snes { bus, .. } => &**bus,
             #[cfg(pastlink_gba)]
-            Sys::Gba { g, view, menu, .. } => {
+            Sys::Gba { g, view, menu, en, .. } => {
                 if sp != space::BUS {
                     return 0;
                 }
                 if (MC_INFO..MC_INFO + 0x40).contains(&addr) {
                     return mc_info(g, *view, *menu)[(addr - MC_INFO) as usize];
+                }
+                if (MC_INFO + 0x40..MC_INFO + 0x40 + MC_ENEMY_BYTES as u32).contains(&addr) {
+                    return en[(addr - MC_INFO - 0x40) as usize];
                 }
                 return g.peek(addr, 1).map_or(0, |b| b[0]);
             }
@@ -253,7 +276,7 @@ impl Ctx<'_> {
             Sys::Snes { bus, .. } => &mut **bus,
             #[cfg(pastlink_gba)]
             Sys::Gba { g, .. } => {
-                if sp == space::BUS && !(MC_INFO..MC_INFO + 0x40).contains(&addr) {
+                if sp == space::BUS && !(MC_INFO..MC_INFO + 0x40 + MC_ENEMY_BYTES as u32).contains(&addr) {
                     g.poke(addr, &[v]);
                 }
                 return;
@@ -880,6 +903,7 @@ impl Mods {
         }
         let view = g.map_view();
         let menu = g.menu_item().is_some();
+        let en = if post { mc_enemies(g) } else { [0u8; MC_ENEMY_BYTES] };
         let mut inner = self.inner.lock().unwrap();
         let x = &mut *inner;
         if !post {
@@ -889,7 +913,7 @@ impl Mods {
         }
         let idx: Vec<usize> = (0..x.list.len()).filter(|&k| on.contains(&x.list[k].id) && x.list[k].games & api::GAMES_MINISH != 0).collect();
         for k in idx {
-            let mut ctx = Ctx { sys: Sys::Gba { g: &mut *g, pad: &mut *pad, view, menu }, id: x.list[k].id.clone(), frame: x.frame, out: &mut x.out, store: &mut x.store, cur: k };
+            let mut ctx = Ctx { sys: Sys::Gba { g: &mut *g, pad: &mut *pad, view, menu, en }, id: x.list[k].id.clone(), frame: x.frame, out: &mut x.out, store: &mut x.store, cur: k };
             if post {
                 x.list[k].m.post_frame(&mut ctx);
             } else {

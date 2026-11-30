@@ -18,8 +18,55 @@ static MAX: Mutex<[(u8, u8); 16]> = Mutex::new([(0, 0); 16]);
 /// standen (die Figuren gehen erst am Bildende an die Grafik) – sonst laufen die Balken beim Bewegen hinterher
 static LAST: Mutex<Vec<(i32, i32, i32, u32)>> = Mutex::new(Vec::new());
 
+/// The Minish Cap: höchstes gesehenes Leben je Listenplatz (Gegner-Art, Maximum)
+static MC_MAX: Mutex<[(u8, u8); 72]> = Mutex::new([(0, 0); 72]);
+
+fn post_minish(g: &Game) {
+    let mut max = MC_MAX.lock().unwrap();
+    if !g.mc_in_game() {
+        *max = [(0, 0); 72];
+        return;
+    }
+    let n = (g.read8(minish::ENEMY_COUNT) as u32).min(16);
+    let mut seen = [false; 72];
+    for k in 0..n {
+        let o = minish::ENEMIES + k * minish::ENEMY_SIZE;
+        let x = g.read16(o) as i16 as i32;
+        let y = g.read16(o + 2) as i16 as i32;
+        let hp = g.read8(o + 4);
+        let kind = g.read8(o + 5);
+        let slot = (g.read8(o + 6) as usize).min(71);
+        seen[slot] = true;
+        if max[slot].0 != kind || max[slot].1 == 0 {
+            max[slot] = (kind, hp);
+        }
+        let m = &mut max[slot].1;
+        *m = (*m).max(hp);
+        // unverwundbar oder ohne echtes Leben: kein Balken
+        if hp == 0 || hp == 0xFF {
+            continue;
+        }
+        let frac = hp as f32 / (*m).max(1) as f32;
+        let w = (14.0 * frac).round().max(1.0) as i32;
+        let col = if frac > 0.6 { 0x40E040FF } else if frac > 0.3 { 0xF0D030FF } else { 0xF04030FF };
+        let (bx, by) = (x - 8, y - 21);
+        g.rect(bx, by, 16, 4, 0x000000C0);
+        g.rect(bx + 1, by + 1, w, 2, col);
+    }
+    // frei gewordene Plätze vergessen (dort kann der nächste Gegner mit anderem Leben stehen)
+    for (i, s) in seen.iter().enumerate() {
+        if !s {
+            max[i] = (0, 0);
+        }
+    }
+}
+
 extern "C" fn post(api: *const Api) {
     let g = game(api);
+    if g.is_minish() {
+        post_minish(&g);
+        return;
+    }
     if !matches!(g.read8(0x7E0010), 0x07 | 0x09) {
         LAST.lock().unwrap().clear();
         return;
@@ -62,4 +109,4 @@ extern "C" fn post(api: *const Api) {
     *last = now;
 }
 
-crate::export_mod!(c"Gegner-Lebensbalken", c"Zeigt über jedem Gegner, wie viel Leben er noch hat.", pre: None, post: Some(post), games: api::GAMES_ALTTP, icon: Some(include_bytes!("../icon.png")));
+crate::export_mod!(c"Gegner-Lebensbalken", c"Zeigt über jedem Gegner, wie viel Leben er noch hat.", pre: None, post: Some(post), games: api::GAMES_ALTTP | api::GAMES_MINISH, icon: Some(include_bytes!("../icon.png")));

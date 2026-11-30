@@ -123,17 +123,16 @@ mod run {
                 }
             }
             let (x, y) = (pad.value(Axis::LeftStickX), pad.value(Axis::LeftStickY));
-            if x < -0.5 {
-                p |= 0x0200;
-            }
-            if x > 0.5 {
-                p |= 0x0100;
-            }
-            if y > 0.5 {
-                p |= 0x0800;
-            }
-            if y < -0.5 {
-                p |= 0x0400;
+            // schräg (zwei Richtungen) nur, wenn der Stick wirklich zwischen zwei Achsen steht (35°–55°)
+            let (ax, ay) = (x.abs(), y.abs());
+            if (x * x + y * y).sqrt() > 0.5 {
+                let both = ax.min(ay) > ax.max(ay) * 0.70;
+                if both || ax >= ay {
+                    p |= if x > 0.0 { 0x0100 } else { 0x0200 };
+                }
+                if both || ay > ax {
+                    p |= if y > 0.0 { 0x0800 } else { 0x0400 };
+                }
             }
         }
         p

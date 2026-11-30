@@ -76,6 +76,8 @@ struct Api {
     noclip: FInt,
     complete: FVoidI,
     room_exits: FProg,
+    enemies: FProg,
+    gfx_regions: FProg,
     hide_counts: FInt,
     menu_capture: FInt,
 }
@@ -167,6 +169,8 @@ fn load_api() -> Result<&'static Api, String> {
             noclip: f!("tmc_noclip"),
             complete: f!("tmc_cheat_complete"),
             room_exits: f!("tmc_room_exits"),
+            enemies: f!("tmc_enemies"),
+            gfx_regions: f!("tmc_gfx_regions"),
             hide_counts: f!("tmc_hide_counts"),
             menu_capture: f!("tmc_menu_capture"),
         };
@@ -525,6 +529,24 @@ impl Core {
         let mut v = vec![0i32; 7 * 64];
         let n = unsafe { (self.api.room_exits)(v.as_mut_ptr(), v.len() as i32) }.max(0) as usize;
         (0..n.min(64)).map(|i| (v[i * 7 + 1], v[i * 7 + 2], v[i * 7 + 3] as u8, v[i * 7 + 4] as u8, v[i * 7 + 5], v[i * 7 + 6])).collect()
+    }
+    /// Gegner im Bild: (x, y auf dem Bild, Leben, Art, Platz)
+    pub fn enemies(&self) -> Vec<[i32; 5]> {
+        if !self.ready {
+            return Vec::new();
+        }
+        let mut v = vec![0i32; 5 * 32];
+        let n = unsafe { (self.api.enemies)(v.as_mut_ptr(), 32) }.max(0) as usize;
+        (0..n.min(32)).map(|i| [v[i * 5], v[i * 5 + 1], v[i * 5 + 2], v[i * 5 + 3], v[i * 5 + 4]]).collect()
+    }
+    /// Bereiche mit wechselnder Kachelgrafik im aktuellen Raum (Raumkoordinaten x, y, Breite, Höhe)
+    pub fn gfx_regions(&self) -> Vec<[i32; 4]> {
+        if !self.ready {
+            return Vec::new();
+        }
+        let mut v = vec![0i32; 4 * 32];
+        let n = unsafe { (self.api.gfx_regions)(v.as_mut_ptr(), 32) }.max(0) as usize;
+        (0..n.min(32)).map(|i| [v[i * 4], v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3]]).collect()
     }
     /// Anzahl (Bomben/Pfeile) auf den Tasten ausblenden
     /// Aufnahme aus dem Item-Menü: Bit 0 ohne Anzahl
