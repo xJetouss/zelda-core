@@ -83,6 +83,8 @@ pub struct GbaView {
     bar_scroll: f32,
     /// Spielzeit (Spielbilder) und Tode wie bei A Link to the Past (stehen in den Savestate-Angaben `.meta`)
     pub play_frames: u64,
+    /// Bruchteil eines Spielbilds der Spielzeit (gezählt wird echte Zeit, nicht emulierte Bilder)
+    play_acc: f64,
     pub deaths: u32,
     last_hp: u8,
     /// Y-Taste im letzten Bild gedrückt (Item-Menü: Y legt das Item unter dem Cursor auf Y)
@@ -155,6 +157,7 @@ impl Default for GbaView {
             bar_nav_next: Instant::now(),
             bar_scroll: 0.0,
             play_frames: 0,
+            play_acc: 0.0,
             deaths: 0,
             last_hp: 0,
             y_prev: false,
@@ -403,7 +406,11 @@ impl App {
         self.game_fps_count += n;
         // Spielzeit und Tode (Herzen fallen auf 0) wie bei A Link to the Past
         if !rewinding && n > 0 {
-            self.gba.play_frames += n as u64;
+            // Spielzeit: echte Zeit (Turbo ×4 o. Ä. lässt sie nicht schneller laufen), wie bei A Link to the Past
+            self.gba.play_acc += dt * g.fps;
+            let whole = self.gba.play_acc.floor();
+            self.gba.play_frames += whole as u64;
+            self.gba.play_acc -= whole;
             if g.is_minish() && self.gba.tick % 8 < n {
                 if let Some(hp) = g.peek(0x0200_2AEA, 1).map(|b| b[0]) {
                     if hp == 0 && self.gba.last_hp > 0 && self.gba.hud {
