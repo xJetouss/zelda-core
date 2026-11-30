@@ -114,6 +114,10 @@ pub fn data_dir() -> PathBuf {
 fn load_api() -> Result<&'static Api, String> {
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     let p = dll_path().ok_or("kein Programmordner")?;
+    // Symboltabelle dieser Fassung merken (für Savestates über DLL-Fassungen hinweg)
+    if let Some(id) = super::tmcstate::build_id(&p) {
+        super::tmcstate::remember(&p, id);
+    }
     let wide: Vec<u16> = p.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
     unsafe {
         let h = LoadLibraryW(wide.as_ptr());
@@ -342,7 +346,15 @@ impl Core {
             self.pending = Some(b.to_vec());
             return true;
         }
-        (unsafe { (self.api.state_load)(b.as_ptr(), b.len()) }) != 0
+        if (unsafe { (self.api.state_load)(b.as_ptr(), b.len()) }) != 0 {
+            return true;
+        }
+        // Stand einer anderen DLL-Fassung: in die Anordnung dieser Fassung übersetzen
+        let Some(cur) = self.save_state() else { return false };
+        match super::tmcstate::translate_for(b, &cur) {
+            Some(t) => (unsafe { (self.api.state_load)(t.as_ptr(), t.len()) }) != 0,
+            None => false,
+        }
     }
 
     pub fn read(&self, addr: u32, n: usize) -> Option<Vec<u8>> {

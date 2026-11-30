@@ -6,6 +6,7 @@
 #[cfg(pastlink_gba)]
 pub mod core;
 pub mod picori;
+pub mod tmcstate;
 pub mod tmcmap;
 pub mod mapui;
 pub mod ui;
@@ -2702,6 +2703,42 @@ Items {:?}", &ew[0x2AE8..0x2B04], &ew[0x2B32..0x2B54], minish::owned(&ew[0x2B32.
         }
     }
 
+    /// Picori: Savestate (evtl. von einer anderen DLL-Fassung) laden, Ansicht zeigen, laufen lassen, Bild speichern
+    #[test]
+    #[ignore]
+    fn dev_rc_state_load() {
+        let (Ok(p), Ok(st)) = (std::env::var("PASTLINK_GBA_ROM"), std::env::var("GBA_RC_STATE")) else { return };
+        let out = std::env::var("PASTLINK_OUT").unwrap_or_else(|_| ".".into());
+        let mut g = Gba::load_with(Path::new(&p), true, false).unwrap();
+        while g.loading() {
+            g.run_frame(0);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let raw = std::fs::read(st).ok().and_then(|d| lz4_flex::decompress_size_prepended(&d).ok()).unwrap_or_default();
+        println!("Stand von DLL {:08x?}", super::tmcstate::state_build(&raw));
+        let ok = g.load_state(&raw);
+        println!("geladen: {ok}");
+        assert!(ok);
+        g.run_frame(0);
+        println!("Ansicht nach Laden {:?}", g.map_view());
+        println!("Leben {:?} Rubine {:?}", g.peek(0x0200_2AEA, 2), g.peek(0x0200_2B00, 2));
+        let save = |g: &Gba, n: &str| {
+            let c: Vec<crate::gfx::Color32> = g.frame.chunks_exact(4).map(|c| crate::gfx::Color32::from_rgb(c[0], c[1], c[2])).collect();
+            crate::devtest::bmp(&format!("{out}/{n}.bmp"), g.w, g.h, &c);
+        };
+        save(&g, "load0");
+        // laufen (rechts, dann runter), Schwert
+        for f in 0..300 {
+            let k = if f < 100 { 0x0100 } else if f < 200 { 0x0400 } else if f % 30 < 3 { 0x0080 } else { 0 };
+            g.run_frame(k);
+        }
+        println!("Ansicht nach 300 Bildern {:?}", g.map_view());
+        save(&g, "load1");
+        if let Ok(o) = std::env::var("GBA_SAVE_TO") {
+            std::fs::write(o, lz4_flex::compress_prepend_size(&g.save_state().unwrap())).unwrap();
+        }
+    }
+
     /// Picori: Gegnerliste für Mods – in den Minish-Wald springen, Gegner mit Kästchen ins Bild zeichnen
     #[test]
     #[ignore]
@@ -2740,6 +2777,9 @@ Items {:?}", &ew[0x2AE8..0x2B04], &ew[0x2B32..0x2B54], minish::owned(&ew[0x2B32.
             }
         }
         crate::devtest::bmp(&format!("{out}/enemies.bmp"), g.w, g.h, &c);
+        if let Ok(o) = std::env::var("GBA_SAVE_TO") {
+            std::fs::write(o, lz4_flex::compress_prepend_size(&g.save_state().unwrap())).unwrap();
+        }
     }
 
     /// Picori: Schild auf Y – alt (Y-Item liegt zugleich auf A/B) und neu (set_y tauscht), Bilder beim Halten von Y

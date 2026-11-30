@@ -118,8 +118,15 @@ def main():
     rsp.write_text('\n'.join('"' + o.replace('\\', '/') + '"' for o in objs))
     dll = dest / 'tmc_core.dll'
     dest.mkdir(parents=True, exist_ok=True)
-    cmd = [GXX, '-shared', '-o', str(dll), '@' + str(rsp), '-static', '-static-libgcc', '-static-libstdc++', '-fopenmp',
-           '-Wl,--exclude-all-symbols', '-Wl,--export-all-symbols' if os.environ.get('TMC_EXPORT_ALL') else '-s',
+    # erst mit Symbolen bauen (gleicher Dateiname: die Anordnung hängt davon nicht ab), daraus die Symboltabelle für
+    # Savestates über DLL-Fassungen hinweg (tools/tmc_syms.py), dann die Symbole entfernen. Feste Ladeadresse, damit
+    # sich Zeiger zwischen Fassungen möglichst wenig unterscheiden.
+    full_dir = OUT / 'full'
+    full_dir.mkdir(parents=True, exist_ok=True)
+    full = full_dir / 'tmc_core.dll'
+    export_all = bool(os.environ.get('TMC_EXPORT_ALL'))
+    cmd = [GXX, '-shared', '-o', str(dll if export_all else full), '@' + str(rsp), '-static', '-static-libgcc', '-static-libstdc++', '-fopenmp',
+           '-Wl,--exclude-all-symbols', '-Wl,--image-base=0x250f80000'] + (['-Wl,--export-all-symbols'] if export_all else []) + [
            '-L' + str(MSYS / 'lib'), '-lSDL3', '-lpng16', '-lz',
            '-lwinhttp', '-lwinpthread', '-ldbghelp', '-lsetupapi', '-lole32', '-loleaut32', '-limm32', '-lversion',
            '-lwinmm', '-lgdi32', '-luser32', '-lshell32', '-ladvapi32', '-luuid', '-lcfgmgr32', '-lws2_32']
@@ -128,6 +135,15 @@ def main():
     if r.returncode:
         print(r.stderr[-20000:], file=sys.stderr)
         sys.exit(1)
+    if not export_all:
+        r = subprocess.run([sys.executable, str(ROOT / 'tools' / 'tmc_syms.py'), str(full), str(dest / 'tmc_core.syms')], capture_output=True, text=True, env=env)
+        if r.returncode:
+            print(r.stdout, r.stderr, file=sys.stderr)
+            sys.exit(1)
+        r = subprocess.run([str(MSYS / 'bin' / 'strip.exe'), '-o', str(dll), str(full)], capture_output=True, text=True, env=env)
+        if r.returncode:
+            print(r.stderr, file=sys.stderr)
+            sys.exit(1)
     print('ok', dll)
 
 
