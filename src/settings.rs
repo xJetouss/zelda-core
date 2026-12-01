@@ -39,6 +39,8 @@ pub struct Settings {
     pub pad_label_layout: bool,
     pub deadzone: f32,
     pub block_opposite: bool,
+    /// Stick-Rückfederung filtern: beim Loslassen kein kurzer Schritt in die Gegenrichtung
+    pub stick_snapback: bool,
     /// Aktions-ID -> Tastenkombination ("" = nicht belegt). Fehlende Einträge = Standard.
     pub hotkeys: BTreeMap<String, String>,
     // Audio
@@ -206,6 +208,7 @@ impl Default for Settings {
             pad_label_layout: false,
             deadzone: 0.35,
             block_opposite: true,
+            stick_snapback: true,
             hotkeys: BTreeMap::new(),
             volume: 0.8,
             mute: false,

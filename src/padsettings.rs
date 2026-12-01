@@ -94,6 +94,7 @@ fn items() -> Vec<Item> {
         head("STEUERUNG", "CONTROLS"),
         Item { de: "Stick-Totzone", en: "Stick dead zone", kind: Kind::Num(|s| s.deadzone as f64, |s, v| s.deadzone = v as f32, 0.1, 0.9, 0.05, |v| format!("{v:.2}")) },
         b!("Gegenrichtungen sperren", "Block opposite directions", block_opposite),
+        b!("Stick-Rückfederung filtern", "Filter stick snapback", stick_snapback),
         b!("Tasten wie aufgedruckt (A/B)", "Buttons as labelled (A/B)", pad_label_layout),
         b!("Steuerkreuz bewegt Link nicht", "D-pad doesn't move Link", dpad_no_move),
         b!("Steuerkreuz rechts = Schnellmenü", "D-pad right = quick menu", dpad_quickmenu),

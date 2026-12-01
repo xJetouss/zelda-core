@@ -494,6 +494,10 @@ pub struct App {
     pub(crate) lstick: gfx::Vec2,
     /// Richtungen, die nur vom linken Stick kommen (Karte: Stick bewegt den Cursor, Steuerkreuz das Stockwerk)
     pub(crate) lstick_pad: u16,
+    /// Stick-Richtungen im letzten Bild, zuletzt losgelassene Richtungen und wann (gegen das Zurückschnellen)
+    stick_prev: u16,
+    stick_lost: u16,
+    stick_lost_at: Instant,
     /// Ebenen, die gerade gezeichnet werden (Einstellung ohne Schatten-Überlagerung, siehe `shadow_overlay`)
     pub(crate) eff_mask: u8,
     pub(crate) rstick: gfx::Vec2,
@@ -738,6 +742,9 @@ impl App {
             central: gfx::Rect::from_min_size(gfx::Pos2::ZERO, gfx::vec2(1000.0, 700.0)),
             lstick: gfx::Vec2::ZERO,
             lstick_pad: 0,
+            stick_prev: 0,
+            stick_lost: 0,
+            stick_lost_at: Instant::now(),
             eff_mask: 0x1F,
             rstick: gfx::Vec2::ZERO,
             map_prev_pad: 0xFFFF,
@@ -1954,7 +1961,6 @@ impl App {
                     }
                 }
                 let sd = stick_dirs(gp.value(Axis::LeftStickX), gp.value(Axis::LeftStickY), dz);
-                pad |= sd;
                 lsp |= sd;
                 turbo |= gp.is_pressed(Gb::RightTrigger2);
                 // Trigger erst deutlich durchgedrückt (analog): ein leicht berührter Trigger spult nicht
@@ -2024,7 +2030,6 @@ impl App {
                 dir = gfx::vec2(ps.lx, -ps.ly);
             }
             let sd = stick_dirs(ps.lx, ps.ly, self.s.deadzone);
-            pad |= sd;
             lsp |= sd;
             turbo |= ps.buttons & pro::ZR != 0;
             rewind |= ps.buttons & pro::ZL != 0;
@@ -2048,6 +2053,9 @@ impl App {
         self.qm_held = qm_key || qm_pad || left || up;
         self.qm_pad = qm_pad;
         self.qm_dir = dir;
+        // Stick zurückschnellen lassen: kein kurzer Ausschlag in die Gegenrichtung
+        let lsp = self.stick_snapback(lsp);
+        pad |= lsp;
         let dzf = |v: gfx::Vec2| { let dz = self.s.deadzone.max(0.25); let l = v.length(); if l < dz { gfx::Vec2::ZERO } else { v / l * ((l - dz) / (1.0 - dz)).min(1.0) } };
         self.lstick = dzf(lst);
         self.lstick_pad = lsp;
@@ -3535,6 +3543,27 @@ pub fn in_game_map(s: &Snes) -> bool {
 /// Linker Stick -> Steuerkreuz mit 8 Richtungen nach Winkel (Diagonalen etwas breiter = leichter zu treffen).
 /// Linker Stick → Steuerkreuz. Zwei Richtungen zugleich (schräg) nur, wenn der Stick wirklich zwischen zwei Achsen
 /// steht (35°–55°); sonst nur die stärkere Richtung – leicht schräg nach rechts oben ist also nur „rechts“.
+impl App {
+    /// Lässt man den Stick los, schnellt er über die Mitte hinaus kurz in die Gegenrichtung (z. B. links → rechts) –
+    /// das wäre ein Schritt in die falsche Richtung (Namenseingabe, Menüs). Einstellung „Stick-Rückfederung
+    /// filtern“: die Gegenrichtung der gerade losgelassenen Richtung zählt erst nach 120 ms.
+    fn stick_snapback(&mut self, raw: u16) -> u16 {
+        let now = Instant::now();
+        let lost = self.stick_prev & !raw;
+        if lost != 0 {
+            self.stick_lost = lost;
+            self.stick_lost_at = now;
+        }
+        self.stick_prev = raw;
+        if !self.s.stick_snapback || now.duration_since(self.stick_lost_at).as_millis() >= 120 {
+            return raw;
+        }
+        let l = self.stick_lost;
+        let opp = (l & (1 << 8)) << 1 | (l & (1 << 9)) >> 1 | (l & (1 << 10)) << 1 | (l & (1 << 11)) >> 1;
+        raw & !opp
+    }
+}
+
 fn stick_dirs(x: f32, y: f32, dz: f32) -> u16 {
     let (ax, ay) = (x.abs(), y.abs());
     if (x * x + y * y).sqrt() <= dz.max(0.05) {

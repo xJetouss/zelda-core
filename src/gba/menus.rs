@@ -194,6 +194,7 @@ impl Root {
                 let dz = s.deadzone as f64;
                 v.push(slider(self, "gba_deadzone", t("Stick-Totzone", "Stick dead zone"), dz, 0.1, 0.9, 0.0, format!("{dz:.2}"), true, cx, |r, x| r.app.s.deadzone = x as f32).into_any_element());
                 chk!("gba_block_opp", t("Gegenrichtungen: zuletzt gedrückte gewinnt", "Opposite directions: last pressed wins"), s.block_opposite);
+                chk!("gba_stick_snap", t("Stick loslassen: kein Schritt in die Gegenrichtung", "Releasing the stick: no step in the opposite direction"), s.stick_snapback);
                 v.push(Self::note(t("GBA-Tasten: A, B, L, R, Start, Select und Steuerkreuz wie in der Tastenbelegung. Home / Switch-Home öffnet die Spielstände mit Einstellungen und Hauptmenü.", "GBA buttons: A, B, L, R, Start, Select and d-pad as mapped. Home opens the save states with settings and main menu.")));
             }
             6 => {
