@@ -527,6 +527,10 @@ pub struct App {
     pub(crate) marker_kind: MarkerKind,
     pub(crate) show_spoiler: bool,
     pub(crate) states_prev_pad: u16,
+    /// Spielstände-Menü im letzten Bild offen (beim Öffnen zählen schon gehaltene Tasten nicht als gedrückt)
+    states_open_prev: bool,
+    /// beim nächsten Bild im Spielstände-Menü die gehaltenen Tasten übernehmen (nicht als gedrückt werten)
+    states_sync: bool,
     mode_prev: bool,
     prev_noclip: bool,
     title_frame: u32,
@@ -761,6 +765,8 @@ impl App {
             marker_kind: MarkerKind::HeartPiece,
             show_spoiler: false,
             states_prev_pad: 0,
+            states_open_prev: false,
+            states_sync: false,
             mode_prev: false,
             prev_noclip: false,
             title_frame: 0,
@@ -3623,6 +3629,11 @@ impl App {
             self.ctl_dpad = 0;
         }
         let menu_pad = pad | self.ctl_dpad;
+        // Spielstände-Menü gerade erst geöffnet?
+        if self.win_states && !self.states_open_prev {
+            self.states_sync = true;
+        }
+        self.states_open_prev = self.win_states;
         // GBA-Modus: eigener Ablauf (kein Inventar, nichts am Spiel geändert); Minus = eigene Karte (Minish Cap)
         if self.gba.active() {
             let minus_edge = self.minus_now && !self.minus_prev;
@@ -3637,7 +3648,11 @@ impl App {
                 self.states_prev_pad = menu_pad;
                 self.gba_frame(ctx, 0, false, false, focused, false, true);
             } else if self.win_states {
-                // Spielstände per Controller/Tastatur – nichts geht ans Spiel
+                // Spielstände per Controller/Tastatur – nichts geht ans Spiel. Gerade geöffnet (Home): Tasten, die da
+                // schon gehalten werden (A, Start …), zählen erst nach dem Loslassen – sonst lädt A sofort den Stand
+                if std::mem::take(&mut self.states_sync) {
+                    self.states_prev_pad = menu_pad;
+                }
                 let pressed = menu_pad & !self.states_prev_pad;
                 self.states_prev_pad = menu_pad;
                 if self.win_pad_settings {
@@ -3745,7 +3760,11 @@ impl App {
         if self.qm.open {
             self.run_emulation(0, false, false, false);
         } else if self.win_states && self.game.is_some() {
-            // Spielstände per Controller/Tastatur bedienen – nichts davon geht ans Spiel
+            // Spielstände per Controller/Tastatur bedienen – nichts davon geht ans Spiel. Gerade geöffnet (Home):
+            // schon gehaltene Tasten zählen erst nach dem Loslassen – sonst lädt A sofort den Stand
+            if std::mem::take(&mut self.states_sync) {
+                self.states_prev_pad = menu_pad;
+            }
             let pressed = menu_pad & !self.states_prev_pad;
             self.states_prev_pad = menu_pad;
             // Plus/Start, das das Menü schließt, darf danach nicht das Inventar des Spiels öffnen

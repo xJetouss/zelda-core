@@ -111,6 +111,9 @@ pub struct MapUi {
     progress: Vec<i32>,
     /// Spielfortschritt des Spiels (`gSave.global_progress`): unter 2 = Vorspann mit dem Picori-Fest
     story: u8,
+    /// Spielfortschritt im Vorspann: globale Flags 0x10..0x1F (Bit k = Flag 0x10 + k) – Zelda getroffen/Fest
+    /// (ZELDA_CHASE 0x1C), bei Daltus und dem Schmied gewesen (TABIDACHI 0x15), Ezlo getroffen (EZERO_1ST 0x14)
+    story_flags: u16,
     /// Raum, in dem Link zuletzt war, und seit wann (Spielbilder) – erst danach aufnehmen (Einblenden ist vorbei)
     cap_room: (i32, i32),
     cap_since: u64,
@@ -211,6 +214,7 @@ impl Default for MapUi {
             gen: None,
             progress: Vec::new(),
             story: 0,
+            story_flags: 0,
             cap_room: (-1, -1),
             cap_since: 0,
             quest_sel: 0,
@@ -448,9 +452,9 @@ impl App {
                 m.cap_since = tick;
             }
         }
-        // im Vorspann (vor dem Picori-Fest) liegt eine helle Lichtschicht über Links Haus und Umgebung – dann gar
-        // nicht aufnehmen, die vorab erstellte Karte bleibt stehen
-        let settled = tick >= m.cap_since + 90 && m.story >= 2;
+        // ganz am Anfang (bis Zelda beim Schmied war, Flag START) liegt eine helle Lichtschicht über Links Haus und
+        // Umgebung – dann gar nicht aufnehmen, die vorab erstellte Karte bleibt stehen
+        let settled = tick >= m.cap_since + 90 && m.story_flags & (1 << (0x13 - 0x10)) != 0;
         if !m.open && self.gba.hud && settled && tick >= m.last_cap + CAPTURE_EVERY {
             m.last_cap = tick;
             if let (Some(v), Some(d)) = (view, m.data.as_mut()) {
@@ -483,6 +487,8 @@ impl App {
                 m.progress = p;
             }
             m.story = g.peek(0x0200_2A48, 1).map_or(m.story, |b| b[0]);
+            // gSave.flags (gSave + 0x25C), Bytes 2 und 3 = globale Flags 0x10..0x1F
+            m.story_flags = g.peek(0x0200_2A40 + 0x25C + 2, 2).map_or(m.story_flags, |b| u16::from_le_bytes([b[0], b[1]]));
         }
         if m.saved.elapsed().as_secs() > 60 {
             m.saved = Instant::now();
@@ -1187,18 +1193,32 @@ impl App {
         }
         // Ziel der nächsten Hauptquest: Eingang des nächsten Dungeons
         let next_main = QUESTS.iter().position(|q| q.2 && m.progress.get(q.3).is_none_or(|&v| v < q.4)).unwrap_or(MAIN_GOALS.len() - 1);
-        // allererste Hauptquest (Vorspann): mit Zelda zum Picori-Fest auf den Marktplatz von Hyrule-Stadt
-        let intro = m.story < 2;
+        // Vorspann in Schritten (Flags des Spiels; der Fortschrittszähler des Spiels steht bis zum ersten Dungeon auf 1):
+        // Zelda treffen → mit ihr zum Picori-Fest nach Hyrule-Stadt → zur Zeremonie ins Schloss → (nach Daltus und dem
+        // Schmied) in den Minish-Wald, die Minish suchen; mit Ezlo beginnt die Hauptquest
+        let flag = |f: u8| m.story_flags & (1 << (f - 0x10)) != 0;
+        let intro: Option<(u8, &str, &str)> = if flag(0x14) {
+            None
+        } else if flag(0x15) {
+            Some((0x00, "Minish-Wald: die Minish suchen", "Minish Woods: find the Minish"))
+        } else if flag(0x1C) {
+            Some((0x07, "Schwert-Zeremonie im Hyrule-Schloss", "Sword ceremony at Hyrule Castle"))
+        } else if flag(0x13) {
+            // START: Zelda war beim Schmied (Link getroffen)
+            Some((0x02, "Picori-Fest: mit Zelda nach Hyrule-Stadt", "Picori Festival: go to Hyrule Town with Zelda"))
+        } else {
+            Some((0x02, "Picori-Fest: Zelda treffen", "Picori Festival: meet Zelda"))
+        };
         let goal = if !show(8) {
             None
-        } else if intro {
-            m.rects.get(&(0x02, 0x00)).filter(|(_, s)| *s == 0).map(|(rr, _)| (0, rr[0] as f32 + rr[2] as f32 * 0.5, rr[1] as f32 + rr[3] as f32 * 0.5))
+        } else if let Some((area, ..)) = intro {
+            m.rects.get(&(area, 0x00)).or_else(|| m.rects.get(&(0x02, 0x00))).filter(|(_, s)| *s == 0).map(|(rr, _)| (0, rr[0] as f32 + rr[2] as f32 * 0.5, rr[1] as f32 + rr[3] as f32 * 0.5))
         } else {
             let want = MAIN_GOALS[next_main.min(MAIN_GOALS.len() - 1)];
             d.doors.iter().filter(|dr| want.contains(&dr.area)).min_by_key(|dr| dr.sp).map(|dr| (dr.sp, dr.x, dr.y))
         };
-        let goal_name = if intro {
-            if en { "Picori Festival: meet Zelda at the market" } else { "Picori-Fest: Zelda auf dem Marktplatz" }
+        let goal_name = if let Some((_, de, e)) = intro {
+            if en { e } else { de }
         } else {
             QUESTS.get(next_main).filter(|q| q.2).map(|q| if en { q.1 } else { q.0 }).unwrap_or(if en { "Dark Hyrule Castle" } else { "Dunkles Hyrule-Schloss" })
         };
